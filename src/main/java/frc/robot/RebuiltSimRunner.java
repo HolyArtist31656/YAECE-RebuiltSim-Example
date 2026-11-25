@@ -1,6 +1,7 @@
 package frc.robot;
 
 import frc.robot.sim.RebuiltShiftSchedule;
+import frc.robot.sim.YacSim3dVisualizer;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -19,10 +20,8 @@ import yaece.tactics.TacticalRecommendation;
  * Standalone 160-second FRC 2026 REBUILT 6-robot simulation entry point ({@code .\gradlew.bat
  * run}).
  *
- * <p>Showcases YAECE Phases 1-8 with full 2026 REBUILT field obstacles (Hubs, Towers, Trench
- * Pillars, Bumps, and Trench overhead bars), A* obstacle avoidance, {@code HazardAutoTuck}, {@code
- * ShootOnTheMoveSolver}, {@code ScoutingPriorRegistry}, G420 Endgame TOWER clamping, live
- * AdvantageScope NT4 streaming ({@code --realtime --nt4}), and JSONL replay export.
+ * <p>Showcases YAECE Phases 1-8 paired with YACSim {@code v2027.5.0-alpha1} 3D CAD visualization
+ * and RK4 ballistics ({@code --yacsim} or {@code --nt4 --realtime}).
  */
 public final class RebuiltSimRunner {
   private RebuiltSimRunner() {}
@@ -31,11 +30,15 @@ public final class RebuiltSimRunner {
     boolean realtime = false;
     boolean nt4 = false;
     boolean exportReplay = false;
+    boolean enableYacSim = false;
     for (String arg : args) {
       if ("--realtime".equalsIgnoreCase(arg)) {
         realtime = true;
       } else if ("--nt4".equalsIgnoreCase(arg)) {
         nt4 = true;
+        enableYacSim = true;
+      } else if ("--yacsim".equalsIgnoreCase(arg)) {
+        enableYacSim = true;
       } else if ("--record-replay".equalsIgnoreCase(arg)) {
         exportReplay = true;
       }
@@ -54,62 +57,94 @@ public final class RebuiltSimRunner {
     robot.getYaece().setOptimizationObjective(OptimizationObjective.RANKING_POINTS);
     robot.setRecordReplay(exportReplay);
 
+    YacSim3dVisualizer yacSim = null;
+    if (enableYacSim) {
+      Path assetsDir = Path.of("src", "main", "deploy", "yacsim", "rebuilt3d");
+      if (Files.isDirectory(assetsDir)) {
+        yacSim = new YacSim3dVisualizer(assetsDir, nt4);
+      }
+    }
+
     var diag = robot.getDiagnosticReport();
     System.out.println(
-        "=== YAECE v2027.4.0-alpha1 | FRC 2026 REBUILT 160s 6-Robot Sim (Full Field Obstacles) ===");
+        "=== YAECE v2027.4.0-alpha1 + YACSim v2027.5.0-alpha1 | FRC 2026 REBUILT 160s Sim ===");
     System.out.printf(
-        "[Boot Diagnostic] healthy=%s | errors=%d | warnings=%d | staticObstacles=%d | zones=%d%n",
+        "[Boot Diagnostic] healthy=%s | errors=%d | warnings=%d | staticObstacles=%d | zones=%d | yacSim3d=%s%n",
         diag.healthy(),
         diag.errors().size(),
         diag.warnings().size(),
         robot.getSeason().staticObstacles().size(),
-        robot.getSeason().restrictedZones().size());
+        robot.getSeason().restrictedZones().size(),
+        yacSim != null);
 
     double dt = 0.02;
     int totalTicks = (int) Math.round(RebuiltShiftSchedule.MATCH_DURATION_SEC / dt);
 
-    for (int tick = 1; tick <= totalTicks; tick++) {
-      double t = tick * dt;
+    try {
+      for (int tick = 1; tick <= totalTicks; tick++) {
+        double t = tick * dt;
 
-      if (Math.abs(t - 135.0) < 1e-6) {
-        robot.getYaece().setPlayMode(PlayMode.DEFENSE);
-        System.out.println(
-            "[t=135.0s] Driver toggled PlayMode -> DEFENSE (Endgame G420 + Scouting Priors active)");
-      } else if (Math.abs(t - 150.0) < 1e-6) {
-        robot.getYaece().setPlayMode(PlayMode.OFFENSE);
-        System.out.println("[t=150.0s] Driver toggled PlayMode -> OFFENSE (Final 10s sprint)");
+        if (Math.abs(t - 135.0) < 1e-6) {
+          robot.getYaece().setPlayMode(PlayMode.DEFENSE);
+          System.out.println(
+              "[t=135.0s] Driver toggled PlayMode -> DEFENSE (Endgame G420 + Scouting Priors active)");
+        } else if (Math.abs(t - 150.0) < 1e-6) {
+          robot.getYaece().setPlayMode(PlayMode.OFFENSE);
+          System.out.println("[t=150.0s] Driver toggled PlayMode -> OFFENSE (Final 10s sprint)");
+        }
+
+        TacticalRecommendation rec = robot.stepPeriodic(dt);
+
+        if (yacSim != null) {
+          yacSim.step(
+              dt,
+              robot.getSwerve().getPose2d(),
+              rec,
+              robot.getLatestSotmSolution(),
+              robot.getTotalSelfScored());
+        }
+
+        if (tick % 500 == 0 || tick == 1) {
+          RebuiltShiftSchedule.ShiftState shift = robot.getShiftSchedule().evaluate(t);
+          var p = robot.getSwerve().getPose2d();
+          String sotmTag =
+              robot
+                  .getLatestSotmSolution()
+                  .map(
+                      s ->
+                          String.format(
+                              " | SOTM(tof=%.2fs, wFF=%.2f)",
+                              s.effectiveTofSec(), s.aimOmegaFfRadPerSec()))
+                  .orElse("");
+          System.out.printf(
+              "t=%5.1fs | %-10s | HUB=%-8s | Held=%2d | Scored=%2d | Intent=%-16s | Pose=(%.2f, %.2f)%s | %s%n",
+              t,
+              shift.label(),
+              shift.ourHubActive() ? "ACTIVE" : "INACTIVE",
+              robot.getMechanism().getHeldFuelCount(),
+              robot.getTotalSelfScored(),
+              rec.intent(),
+              p.getX(),
+              p.getY(),
+              sotmTag,
+              rec.reason());
+        }
+
+        if (realtime) {
+          Thread.sleep(20L);
+        }
       }
-
-      TacticalRecommendation rec = robot.stepPeriodic(dt);
-
-      if (tick % 500 == 0 || tick == 1) {
-        RebuiltShiftSchedule.ShiftState shift = robot.getShiftSchedule().evaluate(t);
-        var p = robot.getSwerve().getPose2d();
-        String sotmTag =
-            robot
-                .getLatestSotmSolution()
-                .map(
-                    s ->
-                        String.format(
-                            " | SOTM(tof=%.2fs, wFF=%.2f)",
-                            s.effectiveTofSec(), s.aimOmegaFfRadPerSec()))
-                .orElse("");
+      if (yacSim != null) {
+        yacSim.flushAirborneProjectiles(dt, 1.5);
+      }
+    } finally {
+      if (yacSim != null) {
         System.out.printf(
-            "t=%5.1fs | %-10s | HUB=%-8s | Held=%2d | Scored=%2d | Intent=%-16s | Pose=(%.2f, %.2f)%s | %s%n",
-            t,
-            shift.label(),
-            shift.ourHubActive() ? "ACTIVE" : "INACTIVE",
-            robot.getMechanism().getHeldFuelCount(),
-            robot.getTotalSelfScored(),
-            rec.intent(),
-            p.getX(),
-            p.getY(),
-            sotmTag,
-            rec.reason());
-      }
-
-      if (realtime) {
-        Thread.sleep(20L);
+            "[YACSim 3D] Shots Launched: %d | RK4 Hub Target Hits: %d | OBB Collision Ticks: %d%n",
+            yacSim.getShotsLaunched(),
+            yacSim.getBallisticsSim().getScoredCount(),
+            yacSim.getCollisionTicks());
+        yacSim.close();
       }
     }
 

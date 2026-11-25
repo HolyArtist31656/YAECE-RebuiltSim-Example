@@ -6,6 +6,7 @@ plugins {
 
 def wpilibVersion = property('wpilibVersion')
 def yaeceVersion = property('yaeceVersion')
+def yacsimVersion = property('yacsimVersion')
 
 java {
   toolchain {
@@ -35,6 +36,10 @@ repositories {
     name = 'YAECEPages'
     url = uri('https://holyartist31656.github.io/YAECE/maven/releases/')
   }
+  maven {
+    name = 'YACSPages'
+    url = uri('https://holyartist31656.github.io/YACS/maven/releases/')
+  }
   mavenCentral()
 }
 
@@ -44,6 +49,7 @@ configurations {
 
 dependencies {
   implementation "io.github.holyartist31656.yaece:yaece-commands3:${yaeceVersion}"
+  implementation "yacsim:YACSim-core:${yacsimVersion}"
 
   implementation "org.wpilib.wpimath:wpimath-java:${wpilibVersion}"
   implementation "org.wpilib.wpiunits:wpiunits-java:${wpilibVersion}"

@@ -1,0 +1,407 @@
+package frc.robot.sim;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Optional;
+import java.util.function.Supplier;
+import org.wpilib.math.geometry.Pose2d;
+import org.wpilib.math.geometry.Pose3d;
+import org.wpilib.math.geometry.Rotation2d;
+import org.wpilib.math.geometry.Rotation3d;
+import org.wpilib.math.geometry.Translation3d;
+import org.wpilib.math.kinematics.SwerveModulePosition;
+import yacsim.core.ballistics.FieldObstacle3d;
+import yacsim.core.ballistics.ProjectilePhysicsSim;
+import yacsim.core.ballistics.ProjectileSpec;
+import yacsim.core.ballistics.TrajectoryArcPublisher;
+import yacsim.core.cad.CadAssetConfig;
+import yacsim.core.drivetrain.CadDrivetrainConfig;
+import yacsim.core.drivetrain.YamsDrivetrainBridge;
+import yacsim.core.model.CadComponentConfig;
+import yacsim.core.model.CadRobotConfig;
+import yacsim.core.model.CadRobotSimulator;
+import yacsim.core.yams.YamsMechanismBridge;
+import yaece.tactics.EncounterIntent;
+import yaece.tactics.ShootOnTheMoveSolver;
+import yaece.tactics.TacticalRecommendation;
+
+/**
+ * Bridges YAECE's 160-second REBUILT tactical loop directly into YACSim {@code v2027.5.0-alpha1} 3D
+ * CAD simulation: animated 4-corner swerve modules, rotating Shoot-on-the-Move (SOTM) turret +
+ * nested hood with drag-compensated RK4 ballistic aiming, dual-pose {@code SimTruthPose3d}, and
+ * pure-Java RK4 3D projectile ballistics.
+ */
+public final class YacSim3dVisualizer implements AutoCloseable {
+  private static final double MODULE_HALF_TRACK = 0.30;
+  private static final double WHEEL_RADIUS = 0.0508;
+  private static final double MUZZLE_HEIGHT_METERS = 0.52;
+  private static final double STOWED_HOOD_PITCH_RAD = Math.toRadians(-24.0);
+  private static final double BACKSPIN_RAD_PER_SEC = 40.0;
+  private static final double ARC_HOLD_AFTER_SHOT_SEC = 0.60;
+  private static final double DEFAULT_HUB_X = 4.60;
+  private static final double DEFAULT_HUB_Y = 4.10;
+  private static final double DEFAULT_HUB_Z = 2.20;
+  private static final double[][] MODULE_XY = {
+    {MODULE_HALF_TRACK, MODULE_HALF_TRACK},
+    {MODULE_HALF_TRACK, -MODULE_HALF_TRACK},
+    {-MODULE_HALF_TRACK, MODULE_HALF_TRACK},
+    {-MODULE_HALF_TRACK, -MODULE_HALF_TRACK}
+  };
+
+  private final CadRobotSimulator cadSimulator;
+  private final ProjectilePhysicsSim ballisticsSim;
+  private final TrajectoryArcPublisher arcPublisher;
+  private final Translation3d scoringTargetCenter;
+
+  private Pose2d prevPose = null;
+  private volatile Pose2d currentPose = new Pose2d();
+  private volatile Pose2d truthPose = new Pose2d();
+  private volatile double turretYawRad = 0.0;
+  private volatile double hoodPitchRad = STOWED_HOOD_PITCH_RAD;
+  private final double[] moduleDistances = new double[4];
+  private final Rotation2d[] moduleAngles = {
+    new Rotation2d(), new Rotation2d(), new Rotation2d(), new Rotation2d()
+  };
+  private volatile SwerveModulePosition[] modulePositions = {
+    new SwerveModulePosition(),
+    new SwerveModulePosition(),
+    new SwerveModulePosition(),
+    new SwerveModulePosition()
+  };
+
+  private int lastTotalSelfScored = 0;
+  private int shotsLaunched = 0;
+  private int collisionTicks = 0;
+  private double arcHoldTimerSec = 0.0;
+
+  public YacSim3dVisualizer(Path assetsDir, boolean enableNetworkTables) throws IOException {
+    List<FieldObstacle3d> obstacles =
+        FieldObstacle3d.loadFieldManifest(assetsDir.resolve("yacsim-field.json"));
+    this.scoringTargetCenter = findScoringTargetCenter(obstacles);
+    this.ballisticsSim =
+        new ProjectilePhysicsSim().withMaxActiveProjectiles(128).addObstacles(obstacles);
+    this.arcPublisher = enableNetworkTables ? new TrajectoryArcPublisher("YACSim", false) : null;
+
+    Supplier<Pose3d> turretSupplier =
+        () -> new Pose3d(0.0, 0.0, 0.24, new Rotation3d(0.0, 0.0, turretYawRad));
+    Supplier<Pose3d> hoodSupplier =
+        YamsMechanismBridge.chainParentChild(
+            turretSupplier,
+            () -> new Pose3d(0.08, 0.0, 0.22, new Rotation3d(0.0, hoodPitchRad, 0.0)));
+
+    List<Translation3d> corners =
+        List.of(
+            new Translation3d(MODULE_HALF_TRACK, MODULE_HALF_TRACK, WHEEL_RADIUS),
+            new Translation3d(MODULE_HALF_TRACK, -MODULE_HALF_TRACK, WHEEL_RADIUS),
+            new Translation3d(-MODULE_HALF_TRACK, MODULE_HALF_TRACK, WHEEL_RADIUS),
+            new Translation3d(-MODULE_HALF_TRACK, -MODULE_HALF_TRACK, WHEEL_RADIUS));
+
+    CadDrivetrainConfig dt =
+        YamsDrivetrainBridge.fromYamsSwerve(
+            new CadAssetConfig(assetsDir.resolve("chassis.glb")),
+            new CadAssetConfig(assetsDir.resolve("swerve_fork.glb")),
+            new CadAssetConfig(assetsDir.resolve("swerve_wheel.glb")),
+            WHEEL_RADIUS,
+            corners,
+            () -> currentPose,
+            () -> new Rotation3d(0.0, 0.0, currentPose.getRotation().getRadians()),
+            () -> modulePositions);
+
+    CadRobotConfig cfg =
+        new CadRobotConfig("YAECE_Rebuilt_3D")
+            .withDrivetrain(dt)
+            .withSimTruthPose2dSupplier(() -> truthPose)
+            .ignoreRestingOverlaps()
+            .withAutoInstallToAdvantageScope(enableNetworkTables)
+            .addComponent(
+                new CadComponentConfig(
+                        "Turret", new CadAssetConfig(assetsDir.resolve("turret.glb")))
+                    .withParentComponent("Chassis")
+                    .withPoseSupplier(turretSupplier))
+            .addComponent(
+                new CadComponentConfig("Hood", new CadAssetConfig(assetsDir.resolve("hood.glb")))
+                    .withParentComponent("Turret")
+                    .withPoseSupplier(hoodSupplier));
+
+    this.cadSimulator = new CadRobotSimulator(cfg, enableNetworkTables);
+  }
+
+  public void step(
+      double dt,
+      Pose2d robotPose,
+      TacticalRecommendation rec,
+      Optional<ShootOnTheMoveSolver.SotmSolution> sotm,
+      int totalSelfScored) {
+    this.truthPose = robotPose;
+    this.currentPose = robotPose;
+
+    double vxField = 0.0;
+    double vyField = 0.0;
+    double omega = 0.0;
+    if (prevPose != null && dt > 1e-6) {
+      vxField = (robotPose.getX() - prevPose.getX()) / dt;
+      vyField = (robotPose.getY() - prevPose.getY()) / dt;
+      double dTheta =
+          Math.atan2(
+              Math.sin(robotPose.getRotation().getRadians() - prevPose.getRotation().getRadians()),
+              Math.cos(robotPose.getRotation().getRadians() - prevPose.getRotation().getRadians()));
+      omega = dTheta / dt;
+    }
+    prevPose = robotPose;
+
+    double heading = robotPose.getRotation().getRadians();
+    double cosH = Math.cos(heading);
+    double sinH = Math.sin(heading);
+    double vxRobot = vxField * cosH + vyField * sinH;
+    double vyRobot = -vxField * sinH + vyField * cosH;
+
+    SwerveModulePosition[] updated = new SwerveModulePosition[4];
+    for (int i = 0; i < 4; i++) {
+      double mvx = vxRobot - omega * MODULE_XY[i][1];
+      double mvy = vyRobot + omega * MODULE_XY[i][0];
+      double spd = Math.hypot(mvx, mvy);
+      moduleDistances[i] += spd * dt;
+      if (spd > 1e-4) {
+        moduleAngles[i] = new Rotation2d(Math.atan2(mvy, mvx));
+      }
+      updated[i] = new SwerveModulePosition(moduleDistances[i], moduleAngles[i]);
+    }
+    this.modulePositions = updated;
+
+    boolean firedThisTick = totalSelfScored > lastTotalSelfScored;
+    boolean activelyScoring =
+        firedThisTick
+            || rec.intent() == EncounterIntent.SCORE
+            || rec.intent() == EncounterIntent.HOLD_STAGE;
+
+    Translation3d launchOrigin =
+        new Translation3d(robotPose.getX(), robotPose.getY(), MUZZLE_HEIGHT_METERS);
+    ProjectileSpec fuelSpec = ProjectileSpec.frcFuel2026();
+    SolvedShot shot = solveRk4Shot(fuelSpec, launchOrigin, scoringTargetCenter, vxField, vyField);
+
+    if (activelyScoring) {
+      this.turretYawRad = shot.muzzleYawRad() - heading;
+      this.hoodPitchRad = -shot.muzzlePitchRad();
+    } else {
+      // Stow hood low for trench/defense clearance while tracking tactical target azimuth
+      Translation3d target = rec.targetPose3d().getTranslation();
+      double fieldAimYaw =
+          Math.atan2(target.getY() - robotPose.getY(), target.getX() - robotPose.getX());
+      this.turretYawRad = fieldAimYaw - heading;
+      this.hoodPitchRad = STOWED_HOOD_PITCH_RAD;
+    }
+
+    if (firedThisTick) {
+      int delta = totalSelfScored - lastTotalSelfScored;
+      lastTotalSelfScored = totalSelfScored;
+      for (int i = 0; i < delta; i++) {
+        ballisticsSim.launch(fuelSpec, launchOrigin, shot.fieldVelocityMps(), shot.backspin());
+        shotsLaunched++;
+      }
+      arcHoldTimerSec = ARC_HOLD_AFTER_SHOT_SEC;
+    } else if (arcHoldTimerSec > 0.0) {
+      arcHoldTimerSec = Math.max(0.0, arcHoldTimerSec - dt);
+    }
+
+    boolean showArc = rec.intent() == EncounterIntent.SCORE || arcHoldTimerSec > 0.0;
+    List<Pose3d> predictedArc =
+        showArc
+            ? ballisticsSim.predictArc(
+                fuelSpec, launchOrigin, shot.fieldVelocityMps(), shot.backspin(), 0.04, 40)
+            : List.of();
+
+    ballisticsSim.step(dt);
+    cadSimulator.simIterate();
+    if (cadSimulator.hasAnyCollision()) {
+      collisionTicks++;
+    }
+
+    cadSimulator.updateTelemetry();
+    if (arcPublisher != null) {
+      arcPublisher.publishPredictedArc(predictedArc);
+      arcPublisher.publishActiveProjectiles(ballisticsSim);
+    }
+  }
+
+  /**
+   * Advances remaining airborne projectiles until all settle or {@code maxSeconds} elapses, so
+   * buzzer-beater shots launched near the end of a match complete their RK4 flight into the Hub.
+   */
+  public void flushAirborneProjectiles(double dt, double maxSeconds) {
+    int maxTicks = Math.max(1, (int) Math.ceil(maxSeconds / dt));
+    for (int i = 0; i < maxTicks; i++) {
+      if (ballisticsSim.getActiveProjectilePoses().length == 0) {
+        break;
+      }
+      ballisticsSim.step(dt);
+      if (arcPublisher != null) {
+        arcPublisher.publishActiveProjectiles(ballisticsSim);
+      }
+    }
+  }
+
+  private static Translation3d findScoringTargetCenter(List<FieldObstacle3d> obstacles) {
+    for (FieldObstacle3d obs : obstacles) {
+      if (obs.scoringTarget()) {
+        var b = obs.localBounds();
+        Translation3d localCenter =
+            new Translation3d(
+                0.5 * (b.minX() + b.maxX()),
+                0.5 * (b.minY() + b.maxY()),
+                0.5 * (b.minZ() + b.maxZ()));
+        return obs.pose().getTranslation().plus(localCenter.rotateBy(obs.pose().getRotation()));
+      }
+    }
+    return new Translation3d(DEFAULT_HUB_X, DEFAULT_HUB_Y, DEFAULT_HUB_Z);
+  }
+
+  /**
+   * 4-iteration RK4-matched Shoot-on-the-Move ballistic solver compensating for gravity, quadratic
+   * aerodynamic drag, Magnus spin lift, and robot chassis velocity.
+   */
+  private static SolvedShot solveRk4Shot(
+      ProjectileSpec spec,
+      Translation3d origin,
+      Translation3d target,
+      double vxRobotField,
+      double vyRobotField) {
+    double ox = origin.getX();
+    double oy = origin.getY();
+    double oz = origin.getZ();
+    double tx = target.getX();
+    double ty = target.getY();
+    double tz = target.getZ();
+
+    double g = spec.gravityMps2();
+    double zApex = Math.max(tz + 0.75, oz + 2.35);
+    double vz0 = Math.sqrt(2.0 * g * (zApex - oz));
+    double tUp = vz0 / g;
+    double tDown = Math.sqrt(2.0 * (zApex - tz) / g);
+    double tof = tUp + tDown;
+
+    double vx = (tx - ox) / tof;
+    double vy = (ty - oy) / tof;
+    double vz = vz0;
+
+    double aimYaw = Math.atan2(ty - oy, tx - ox);
+    double wx = Math.sin(aimYaw) * BACKSPIN_RAD_PER_SEC;
+    double wy = -Math.cos(aimYaw) * BACKSPIN_RAD_PER_SEC;
+    double wz = 0.0;
+
+    int steps = Math.max(10, (int) Math.round(tof / 0.02));
+    double dt = tof / steps;
+
+    for (int iter = 0; iter < 4; iter++) {
+      double px = ox;
+      double py = oy;
+      double pz = oz;
+      double cvx = vx;
+      double cvy = vy;
+      double cvz = vz;
+      for (int s = 0; s < steps; s++) {
+        double[] a1 = accel(spec, cvx, cvy, cvz, wx, wy, wz);
+        double vx2 = cvx + 0.5 * dt * a1[0];
+        double vy2 = cvy + 0.5 * dt * a1[1];
+        double vz2 = cvz + 0.5 * dt * a1[2];
+
+        double[] a2 = accel(spec, vx2, vy2, vz2, wx, wy, wz);
+        double vx3 = cvx + 0.5 * dt * a2[0];
+        double vy3 = cvy + 0.5 * dt * a2[1];
+        double vz3 = cvz + 0.5 * dt * a2[2];
+
+        double[] a3 = accel(spec, vx3, vy3, vz3, wx, wy, wz);
+        double vx4 = cvx + dt * a3[0];
+        double vy4 = cvy + dt * a3[1];
+        double vz4 = cvz + dt * a3[2];
+
+        double[] a4 = accel(spec, vx4, vy4, vz4, wx, wy, wz);
+
+        px += (dt / 6.0) * (cvx + 2.0 * vx2 + 2.0 * vx3 + vx4);
+        py += (dt / 6.0) * (cvy + 2.0 * vy2 + 2.0 * vy3 + vy4);
+        pz += (dt / 6.0) * (cvz + 2.0 * vz2 + 2.0 * vz3 + vz4);
+
+        cvx += (dt / 6.0) * (a1[0] + 2.0 * a2[0] + 2.0 * a3[0] + a4[0]);
+        cvy += (dt / 6.0) * (a1[1] + 2.0 * a2[1] + 2.0 * a3[1] + a4[1]);
+        cvz += (dt / 6.0) * (a1[2] + 2.0 * a2[2] + 2.0 * a3[2] + a4[2]);
+      }
+      vx += (tx - px) / tof;
+      vy += (ty - py) / tof;
+      vz += (tz - pz) / tof;
+    }
+
+    double muzzleVx = vx - vxRobotField;
+    double muzzleVy = vy - vyRobotField;
+    double muzzleYaw = Math.atan2(muzzleVy, muzzleVx);
+    double muzzlePitch = Math.atan2(vz, Math.max(1e-3, Math.hypot(muzzleVx, muzzleVy)));
+
+    return new SolvedShot(
+        new Translation3d(vx, vy, vz), new Translation3d(wx, wy, wz), muzzleYaw, muzzlePitch);
+  }
+
+  private static double[] accel(
+      ProjectileSpec spec, double vx, double vy, double vz, double wx, double wy, double wz) {
+    double speed = Math.sqrt(vx * vx + vy * vy + vz * vz);
+    double ax = 0.0;
+    double ay = 0.0;
+    double az = -spec.gravityMps2();
+    if (speed > 1e-6 && spec.airDensityKgPerM3() > 0.0) {
+      double area = spec.crossSectionAreaM2();
+      double invMass = 1.0 / spec.massKg();
+      if (spec.dragCoefficient() > 0.0) {
+        double drag =
+            -0.5 * spec.airDensityKgPerM3() * spec.dragCoefficient() * area * speed * invMass;
+        ax += drag * vx;
+        ay += drag * vy;
+        az += drag * vz;
+      }
+      double spinMag = Math.sqrt(wx * wx + wy * wy + wz * wz);
+      if (spec.magnusLiftCoefficient() > 0.0 && spinMag > 1e-6) {
+        double cx = wy * vz - wz * vy;
+        double cy = wz * vx - wx * vz;
+        double cz = wx * vy - wy * vx;
+        double magnus =
+            0.5
+                * spec.airDensityKgPerM3()
+                * spec.magnusLiftCoefficient()
+                * area
+                * spec.radiusMeters()
+                * invMass;
+        ax += magnus * cx;
+        ay += magnus * cy;
+        az += magnus * cz;
+      }
+    }
+    return new double[] {ax, ay, az};
+  }
+
+  private record SolvedShot(
+      Translation3d fieldVelocityMps,
+      Translation3d backspin,
+      double muzzleYawRad,
+      double muzzlePitchRad) {}
+
+  public CadRobotSimulator getCadSimulator() {
+    return cadSimulator;
+  }
+
+  public ProjectilePhysicsSim getBallisticsSim() {
+    return ballisticsSim;
+  }
+
+  public int getShotsLaunched() {
+    return shotsLaunched;
+  }
+
+  public int getCollisionTicks() {
+    return collisionTicks;
+  }
+
+  @Override
+  public void close() {
+    cadSimulator.close();
+    if (arcPublisher != null) {
+      arcPublisher.close();
+    }
+  }
+}

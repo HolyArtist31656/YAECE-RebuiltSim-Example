@@ -86,7 +86,7 @@ public final class RebuiltSimRunner {
 
     var diag = robot.getDiagnosticReport();
     System.out.println(
-        "=== YAECE v2027.4.0-alpha1 + YACSim v2027.5.0-alpha1 | FRC 2026 REBUILT 160s Sim ===");
+        "=== YAECE v2027.5.0-alpha1 + YACSim v2027.5.0-alpha1 | FRC 2026 REBUILT 160s Sim ===");
     System.out.printf(
         "[Boot Diagnostic] healthy=%s | errors=%d | warnings=%d | staticObstacles=%d | zones=%d | yacSim3d=%s | model=%s%n",
         diag.healthy(),

@@ -21,7 +21,8 @@ import yaece.tactics.TacticalRecommendation;
  * run}).
  *
  * <p>Showcases YAECE Phases 1-8 paired with YACSim {@code v2027.5.0-alpha1} 3D CAD visualization
- * and RK4 ballistics ({@code --yacsim} or {@code --nt4 --realtime}).
+ * (including optional Team 2181 GEARS Onshape URDF via {@code --urdf <path>} or {@code
+ * YACSIM_URDF_ZIP}) and RK4 ballistics ({@code --yacsim} or {@code --nt4 --realtime}).
  */
 public final class RebuiltSimRunner {
   private RebuiltSimRunner() {}
@@ -31,7 +32,9 @@ public final class RebuiltSimRunner {
     boolean nt4 = false;
     boolean exportReplay = false;
     boolean enableYacSim = false;
-    for (String arg : args) {
+    Path urdfPath = null;
+    for (int i = 0; i < args.length; i++) {
+      String arg = args[i];
       if ("--realtime".equalsIgnoreCase(arg)) {
         realtime = true;
       } else if ("--nt4".equalsIgnoreCase(arg)) {
@@ -41,6 +44,22 @@ public final class RebuiltSimRunner {
         enableYacSim = true;
       } else if ("--record-replay".equalsIgnoreCase(arg)) {
         exportReplay = true;
+      } else if ("--urdf".equalsIgnoreCase(arg) && i + 1 < args.length) {
+        urdfPath = Path.of(args[++i]);
+        enableYacSim = true;
+      }
+    }
+
+    if (urdfPath == null) {
+      String envUrdf = System.getenv("YACSIM_URDF_ZIP");
+      if (envUrdf != null && !envUrdf.isBlank() && Files.exists(Path.of(envUrdf))) {
+        urdfPath = Path.of(envUrdf);
+      } else {
+        Path bundledUrdf =
+            Path.of("src", "main", "deploy", "yacsim", "gears2181", "gears_2181_urdf.zip");
+        if (Files.exists(bundledUrdf)) {
+          urdfPath = bundledUrdf;
+        }
       }
     }
 
@@ -61,7 +80,7 @@ public final class RebuiltSimRunner {
     if (enableYacSim) {
       Path assetsDir = Path.of("src", "main", "deploy", "yacsim", "rebuilt3d");
       if (Files.isDirectory(assetsDir)) {
-        yacSim = new YacSim3dVisualizer(assetsDir, nt4);
+        yacSim = new YacSim3dVisualizer(assetsDir, urdfPath, nt4);
       }
     }
 
@@ -69,13 +88,14 @@ public final class RebuiltSimRunner {
     System.out.println(
         "=== YAECE v2027.4.0-alpha1 + YACSim v2027.5.0-alpha1 | FRC 2026 REBUILT 160s Sim ===");
     System.out.printf(
-        "[Boot Diagnostic] healthy=%s | errors=%d | warnings=%d | staticObstacles=%d | zones=%d | yacSim3d=%s%n",
+        "[Boot Diagnostic] healthy=%s | errors=%d | warnings=%d | staticObstacles=%d | zones=%d | yacSim3d=%s | model=%s%n",
         diag.healthy(),
         diag.errors().size(),
         diag.warnings().size(),
         robot.getSeason().staticObstacles().size(),
         robot.getSeason().restrictedZones().size(),
-        yacSim != null);
+        yacSim != null,
+        yacSim != null ? yacSim.getRobotModelName() : "none");
 
     double dt = 0.02;
     int totalTicks = (int) Math.round(RebuiltShiftSchedule.MATCH_DURATION_SEC / dt);
@@ -101,7 +121,9 @@ public final class RebuiltSimRunner {
               robot.getSwerve().getPose2d(),
               rec,
               robot.getLatestSotmSolution(),
-              robot.getTotalSelfScored());
+              robot.getTotalSelfScored(),
+              robot.getMechanism().getHeldFuelCount(),
+              t);
         }
 
         if (tick % 500 == 0 || tick == 1) {
@@ -140,7 +162,8 @@ public final class RebuiltSimRunner {
     } finally {
       if (yacSim != null) {
         System.out.printf(
-            "[YACSim 3D] Shots Launched: %d | RK4 Hub Target Hits: %d | OBB Collision Ticks: %d%n",
+            "[YACSim 3D] Model: %s | Shots Launched: %d | RK4 Hub Target Hits: %d | OBB Collision Ticks: %d%n",
+            yacSim.getRobotModelName(),
             yacSim.getShotsLaunched(),
             yacSim.getBallisticsSim().getScoredCount(),
             yacSim.getCollisionTicks());

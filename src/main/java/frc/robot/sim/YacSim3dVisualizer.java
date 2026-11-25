@@ -1,14 +1,23 @@
 package frc.robot.sim;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.function.DoubleSupplier;
 import java.util.function.Supplier;
 import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Pose3d;
 import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.geometry.Rotation3d;
+import org.wpilib.math.geometry.Transform3d;
 import org.wpilib.math.geometry.Translation3d;
 import org.wpilib.math.kinematics.SwerveModulePosition;
 import yacsim.core.ballistics.FieldObstacle3d;
@@ -18,6 +27,11 @@ import yacsim.core.ballistics.TrajectoryArcPublisher;
 import yacsim.core.cad.CadAssetConfig;
 import yacsim.core.drivetrain.CadDrivetrainConfig;
 import yacsim.core.drivetrain.YamsDrivetrainBridge;
+import yacsim.core.manifest.CadJointManifest;
+import yacsim.core.manifest.CadLinkManifest;
+import yacsim.core.manifest.CadRobotManifest;
+import yacsim.core.manifest.CadUrdfOptions;
+import yacsim.core.manifest.YacSimDiagnostic;
 import yacsim.core.model.CadComponentConfig;
 import yacsim.core.model.CadRobotConfig;
 import yacsim.core.model.CadRobotSimulator;
@@ -28,13 +42,17 @@ import yaece.tactics.TacticalRecommendation;
 
 /**
  * Bridges YAECE's 160-second REBUILT tactical loop directly into YACSim {@code v2027.5.0-alpha1} 3D
- * CAD simulation: animated 4-corner swerve modules, rotating Shoot-on-the-Move (SOTM) turret +
- * nested hood with drag-compensated RK4 ballistic aiming, dual-pose {@code SimTruthPose3d}, and
- * pure-Java RK4 3D projectile ballistics.
+ * CAD simulation: supports either FRC Team 2181 GEARS's native Onshape URDF ({@code
+ * gears_2181_urdf.zip} with all 7 articulated mechanisms + 4 animated REV MAXSwerve modules) or the
+ * lightweight built-in REBUILT 3D rig, paired with dual-pose {@code SimTruthPose3d} and a
+ * 4-iteration RK4 Shoot-on-the-Move (SOTM) ballistic solver.
  */
 public final class YacSim3dVisualizer implements AutoCloseable {
-  private static final double MODULE_HALF_TRACK = 0.30;
-  private static final double WHEEL_RADIUS = 0.0508;
+  private static final double DEFAULT_MODULE_HALF_TRACK = 0.30;
+  private static final double DEFAULT_WHEEL_RADIUS = 0.0508;
+  private static final double GEARS_2181_MODULE_HALF_TRACK = 0.3429; // 13.5 in REV MAXSwerve
+  private static final double GEARS_2181_WHEEL_RADIUS = 0.0381; // 3 in REV MAXSwerve wheel
+
   private static final double MUZZLE_HEIGHT_METERS = 0.52;
   private static final double STOWED_HOOD_PITCH_RAD = Math.toRadians(-24.0);
   private static final double BACKSPIN_RAD_PER_SEC = 40.0;
@@ -42,23 +60,26 @@ public final class YacSim3dVisualizer implements AutoCloseable {
   private static final double DEFAULT_HUB_X = 4.60;
   private static final double DEFAULT_HUB_Y = 4.10;
   private static final double DEFAULT_HUB_Z = 2.20;
-  private static final double[][] MODULE_XY = {
-    {MODULE_HALF_TRACK, MODULE_HALF_TRACK},
-    {MODULE_HALF_TRACK, -MODULE_HALF_TRACK},
-    {-MODULE_HALF_TRACK, MODULE_HALF_TRACK},
-    {-MODULE_HALF_TRACK, -MODULE_HALF_TRACK}
-  };
 
   private final CadRobotSimulator cadSimulator;
   private final ProjectilePhysicsSim ballisticsSim;
   private final TrajectoryArcPublisher arcPublisher;
   private final Translation3d scoringTargetCenter;
+  private final double[][] moduleXy;
+  private final boolean usingGears2181Urdf;
+  private final String robotModelName;
 
   private Pose2d prevPose = null;
   private volatile Pose2d currentPose = new Pose2d();
   private volatile Pose2d truthPose = new Pose2d();
   private volatile double turretYawRad = 0.0;
   private volatile double hoodPitchRad = STOWED_HOOD_PITCH_RAD;
+  private volatile double shooterAngleRad = 0.0;
+  private volatile double spindexerAngleRad = 0.0;
+  private volatile double topIntakeAngleRad = 0.0;
+  private volatile double inputFeederAngleRad = 0.0;
+  private volatile double climberHeightMeters = 0.0;
+
   private final double[] moduleDistances = new double[4];
   private final Rotation2d[] moduleAngles = {
     new Rotation2d(), new Rotation2d(), new Rotation2d(), new Rotation2d()
@@ -76,6 +97,11 @@ public final class YacSim3dVisualizer implements AutoCloseable {
   private double arcHoldTimerSec = 0.0;
 
   public YacSim3dVisualizer(Path assetsDir, boolean enableNetworkTables) throws IOException {
+    this(assetsDir, null, enableNetworkTables);
+  }
+
+  public YacSim3dVisualizer(Path assetsDir, Path urdfZipOrNull, boolean enableNetworkTables)
+      throws IOException {
     List<FieldObstacle3d> obstacles =
         FieldObstacle3d.loadFieldManifest(assetsDir.resolve("yacsim-field.json"));
     this.scoringTargetCenter = findScoringTargetCenter(obstacles);
@@ -83,6 +109,108 @@ public final class YacSim3dVisualizer implements AutoCloseable {
         new ProjectilePhysicsSim().withMaxActiveProjectiles(128).addObstacles(obstacles);
     this.arcPublisher = enableNetworkTables ? new TrajectoryArcPublisher("YACSim", false) : null;
 
+    CadRobotConfig cfg;
+    if (urdfZipOrNull != null && Files.exists(urdfZipOrNull)) {
+      this.usingGears2181Urdf = true;
+      double xy = GEARS_2181_MODULE_HALF_TRACK;
+      this.moduleXy = new double[][] {{xy, xy}, {xy, -xy}, {-xy, xy}, {-xy, -xy}};
+      cfg = buildGears2181UrdfConfig(assetsDir, urdfZipOrNull, enableNetworkTables);
+    } else {
+      this.usingGears2181Urdf = false;
+      double xy = DEFAULT_MODULE_HALF_TRACK;
+      this.moduleXy = new double[][] {{xy, xy}, {xy, -xy}, {-xy, xy}, {-xy, -xy}};
+      cfg = buildLightweightRebuiltConfig(assetsDir, enableNetworkTables);
+    }
+
+    this.robotModelName = cfg.getRobotName();
+    this.cadSimulator = new CadRobotSimulator(cfg, enableNetworkTables);
+  }
+
+  private CadRobotConfig buildGears2181UrdfConfig(
+      Path assetsDir, Path urdfPath, boolean enableNetworkTables) throws IOException {
+    System.out.println(
+        "[YACSim 3D] Loading Team 2181 GEARS Onshape URDF with verified joint aliases + chassis baking: "
+            + urdfPath);
+    CadUrdfOptions urdfOptions =
+        CadUrdfOptions.recommended()
+            .excludeMeshPatterns("MAXSwerve")
+            .withJointAlias("revolute_1", "Turret")
+            .withJointAlias("revolute_8", "Hood")
+            .withJointAlias("slider_1_1", "Climber")
+            .withJointAlias("revolute_6", "Shooter")
+            .withJointAlias("revolute_28", "Spindexer")
+            .withJointAlias("revolute_26", "TopIntake")
+            .withJointAlias("revolute_11", "Input")
+            .keepOnlyJoints(
+                List.of("Turret", "Hood", "Climber", "Shooter", "Spindexer", "TopIntake", "Input"))
+            .bakeUnboundLinksIntoChassis(true);
+
+    CadRobotConfig cfg =
+        CadRobotConfig.fromUrdfOrZip(urdfPath, urdfOptions)
+            .withDrivetrainPoseSupplier(() -> currentPose)
+            .withSimTruthPose2dSupplier(() -> truthPose)
+            .ignoreRestingOverlaps()
+            .withAutoInstallToAdvantageScope(enableNetworkTables);
+
+    // Bind all 7 Team 2181 URDF joints with automatic URDF ancestor chaining (Hood rides on Turret)
+    bindRevoluteFromManifest(cfg, "Turret", () -> turretYawRad, true);
+    bindRevoluteFromManifest(cfg, "Hood", () -> hoodPitchRad, true);
+    bindPrismaticFromManifest(cfg, "Climber", () -> climberHeightMeters, true);
+    bindRevoluteFromManifest(cfg, "Shooter", () -> shooterAngleRad, false);
+    bindRevoluteFromManifest(cfg, "Spindexer", () -> spindexerAngleRad, false);
+    bindRevoluteFromManifest(cfg, "TopIntake", () -> topIntakeAngleRad, false);
+    bindRevoluteFromManifest(cfg, "Input", () -> inputFeederAngleRad, false);
+
+    // Overlay 4 animated 3-inch REV MAXSwerve forks & spoked wheels onto the baked chassis
+    Path gearsDir = assetsDir.getParent().resolve("gears2181");
+    Path forkMesh =
+        Files.isRegularFile(gearsDir.resolve("swerve_fork.glb"))
+            ? gearsDir.resolve("swerve_fork.glb")
+            : assetsDir.resolve("swerve_fork.glb");
+    Path wheelMesh =
+        Files.isRegularFile(gearsDir.resolve("swerve_wheel.glb"))
+            ? gearsDir.resolve("swerve_wheel.glb")
+            : assetsDir.resolve("swerve_wheel.glb");
+    if (cfg.getChassisAsset().isPresent()
+        && Files.isRegularFile(forkMesh)
+        && Files.isRegularFile(wheelMesh)) {
+      List<Translation3d> corners =
+          List.of(
+              new Translation3d(
+                  GEARS_2181_MODULE_HALF_TRACK,
+                  GEARS_2181_MODULE_HALF_TRACK,
+                  GEARS_2181_WHEEL_RADIUS),
+              new Translation3d(
+                  GEARS_2181_MODULE_HALF_TRACK,
+                  -GEARS_2181_MODULE_HALF_TRACK,
+                  GEARS_2181_WHEEL_RADIUS),
+              new Translation3d(
+                  -GEARS_2181_MODULE_HALF_TRACK,
+                  GEARS_2181_MODULE_HALF_TRACK,
+                  GEARS_2181_WHEEL_RADIUS),
+              new Translation3d(
+                  -GEARS_2181_MODULE_HALF_TRACK,
+                  -GEARS_2181_MODULE_HALF_TRACK,
+                  GEARS_2181_WHEEL_RADIUS));
+      CadDrivetrainConfig dt =
+          YamsDrivetrainBridge.fromYamsSwerve(
+              cfg.getChassisAsset().get(),
+              new CadAssetConfig(forkMesh),
+              new CadAssetConfig(wheelMesh),
+              GEARS_2181_WHEEL_RADIUS,
+              corners,
+              () -> currentPose,
+              () -> new Rotation3d(0.0, 0.0, currentPose.getRotation().getRadians()),
+              () -> modulePositions);
+      cfg.withDrivetrain(dt);
+    }
+
+    YacSimDiagnostic.printReport(cfg);
+    return cfg;
+  }
+
+  private CadRobotConfig buildLightweightRebuiltConfig(
+      Path assetsDir, boolean enableNetworkTables) {
     Supplier<Pose3d> turretSupplier =
         () -> new Pose3d(0.0, 0.0, 0.24, new Rotation3d(0.0, 0.0, turretYawRad));
     Supplier<Pose3d> hoodSupplier =
@@ -92,39 +220,39 @@ public final class YacSim3dVisualizer implements AutoCloseable {
 
     List<Translation3d> corners =
         List.of(
-            new Translation3d(MODULE_HALF_TRACK, MODULE_HALF_TRACK, WHEEL_RADIUS),
-            new Translation3d(MODULE_HALF_TRACK, -MODULE_HALF_TRACK, WHEEL_RADIUS),
-            new Translation3d(-MODULE_HALF_TRACK, MODULE_HALF_TRACK, WHEEL_RADIUS),
-            new Translation3d(-MODULE_HALF_TRACK, -MODULE_HALF_TRACK, WHEEL_RADIUS));
+            new Translation3d(
+                DEFAULT_MODULE_HALF_TRACK, DEFAULT_MODULE_HALF_TRACK, DEFAULT_WHEEL_RADIUS),
+            new Translation3d(
+                DEFAULT_MODULE_HALF_TRACK, -DEFAULT_MODULE_HALF_TRACK, DEFAULT_WHEEL_RADIUS),
+            new Translation3d(
+                -DEFAULT_MODULE_HALF_TRACK, DEFAULT_MODULE_HALF_TRACK, DEFAULT_WHEEL_RADIUS),
+            new Translation3d(
+                -DEFAULT_MODULE_HALF_TRACK, -DEFAULT_MODULE_HALF_TRACK, DEFAULT_WHEEL_RADIUS));
 
     CadDrivetrainConfig dt =
         YamsDrivetrainBridge.fromYamsSwerve(
             new CadAssetConfig(assetsDir.resolve("chassis.glb")),
             new CadAssetConfig(assetsDir.resolve("swerve_fork.glb")),
             new CadAssetConfig(assetsDir.resolve("swerve_wheel.glb")),
-            WHEEL_RADIUS,
+            DEFAULT_WHEEL_RADIUS,
             corners,
             () -> currentPose,
             () -> new Rotation3d(0.0, 0.0, currentPose.getRotation().getRadians()),
             () -> modulePositions);
 
-    CadRobotConfig cfg =
-        new CadRobotConfig("YAECE_Rebuilt_3D")
-            .withDrivetrain(dt)
-            .withSimTruthPose2dSupplier(() -> truthPose)
-            .ignoreRestingOverlaps()
-            .withAutoInstallToAdvantageScope(enableNetworkTables)
-            .addComponent(
-                new CadComponentConfig(
-                        "Turret", new CadAssetConfig(assetsDir.resolve("turret.glb")))
-                    .withParentComponent("Chassis")
-                    .withPoseSupplier(turretSupplier))
-            .addComponent(
-                new CadComponentConfig("Hood", new CadAssetConfig(assetsDir.resolve("hood.glb")))
-                    .withParentComponent("Turret")
-                    .withPoseSupplier(hoodSupplier));
-
-    this.cadSimulator = new CadRobotSimulator(cfg, enableNetworkTables);
+    return new CadRobotConfig("YAECE_Rebuilt_3D")
+        .withDrivetrain(dt)
+        .withSimTruthPose2dSupplier(() -> truthPose)
+        .ignoreRestingOverlaps()
+        .withAutoInstallToAdvantageScope(enableNetworkTables)
+        .addComponent(
+            new CadComponentConfig("Turret", new CadAssetConfig(assetsDir.resolve("turret.glb")))
+                .withParentComponent("Chassis")
+                .withPoseSupplier(turretSupplier))
+        .addComponent(
+            new CadComponentConfig("Hood", new CadAssetConfig(assetsDir.resolve("hood.glb")))
+                .withParentComponent("Turret")
+                .withPoseSupplier(hoodSupplier));
   }
 
   public void step(
@@ -133,6 +261,17 @@ public final class YacSim3dVisualizer implements AutoCloseable {
       TacticalRecommendation rec,
       Optional<ShootOnTheMoveSolver.SotmSolution> sotm,
       int totalSelfScored) {
+    step(dt, robotPose, rec, sotm, totalSelfScored, 0, 0.0);
+  }
+
+  public void step(
+      double dt,
+      Pose2d robotPose,
+      TacticalRecommendation rec,
+      Optional<ShootOnTheMoveSolver.SotmSolution> sotm,
+      int totalSelfScored,
+      int heldFuelCount,
+      double matchTimeSec) {
     this.truthPose = robotPose;
     this.currentPose = robotPose;
 
@@ -158,8 +297,8 @@ public final class YacSim3dVisualizer implements AutoCloseable {
 
     SwerveModulePosition[] updated = new SwerveModulePosition[4];
     for (int i = 0; i < 4; i++) {
-      double mvx = vxRobot - omega * MODULE_XY[i][1];
-      double mvy = vyRobot + omega * MODULE_XY[i][0];
+      double mvx = vxRobot - omega * moduleXy[i][1];
+      double mvy = vyRobot + omega * moduleXy[i][0];
       double spd = Math.hypot(mvx, mvy);
       moduleDistances[i] += spd * dt;
       if (spd > 1e-4) {
@@ -184,13 +323,28 @@ public final class YacSim3dVisualizer implements AutoCloseable {
       this.turretYawRad = shot.muzzleYawRad() - heading;
       this.hoodPitchRad = -shot.muzzlePitchRad();
     } else {
-      // Stow hood low for trench/defense clearance while tracking tactical target azimuth
       Translation3d target = rec.targetPose3d().getTranslation();
       double fieldAimYaw =
           Math.atan2(target.getY() - robotPose.getY(), target.getX() - robotPose.getX());
       this.turretYawRad = fieldAimYaw - heading;
       this.hoodPitchRad = STOWED_HOOD_PITCH_RAD;
     }
+
+    // Animate Team 2181 auxiliary mechanisms (Shooter flywheel, Spindexer, TopIntake, Input,
+    // Climber) in sync with YAECE's tactical intent and match clock
+    double shooterRadPerSec = activelyScoring ? 45.0 : 10.0;
+    this.shooterAngleRad += shooterRadPerSec * dt;
+    if (heldFuelCount > 0 || activelyScoring || rec.intent() == EncounterIntent.GATHER) {
+      this.spindexerAngleRad += 18.0 * dt;
+    }
+    if (rec.intent() == EncounterIntent.GATHER) {
+      this.topIntakeAngleRad += 28.0 * dt;
+      this.inputFeederAngleRad += 22.0 * dt;
+    } else if (firedThisTick || arcHoldTimerSec > 0.0) {
+      this.inputFeederAngleRad += 32.0 * dt;
+    }
+    double targetClimb = matchTimeSec >= 152.0 ? 0.42 : 0.0;
+    this.climberHeightMeters += (targetClimb - this.climberHeightMeters) * Math.min(1.0, dt * 3.0);
 
     if (firedThisTick) {
       int delta = totalSelfScored - lastTotalSelfScored;
@@ -241,6 +395,150 @@ public final class YacSim3dVisualizer implements AutoCloseable {
     }
   }
 
+  private static void bindRevoluteFromManifest(
+      CadRobotConfig config,
+      String jointName,
+      DoubleSupplier angleRadSupplier,
+      boolean allowCollisionReenable) {
+    Optional<CadRobotManifest> manifestOpt = config.getManifest();
+    if (manifestOpt.isEmpty()) {
+      return;
+    }
+    CadRobotManifest manifest = manifestOpt.get();
+    CadJointManifest joint;
+    try {
+      joint = manifest.getJoint(jointName);
+    } catch (IllegalArgumentException e) {
+      return;
+    }
+    if (!config.hasComponent(joint.childLink())) {
+      return;
+    }
+    Supplier<Pose3d> local =
+        () -> {
+          double rad = angleRadSupplier.getAsDouble() * (joint.inverted() ? -1.0 : 1.0);
+          return new Pose3d(joint.originMeters(), joint.originRotation())
+              .transformBy(new Transform3d(new Translation3d(), joint.axis().toRotation3d(rad)))
+              .transformBy(joint.zeroOffset());
+        };
+    config.withComponentPoseSupplier(
+        joint.childLink(),
+        chainFromManifest(config, manifest, joint, local),
+        allowCollisionReenable);
+  }
+
+  private static void bindPrismaticFromManifest(
+      CadRobotConfig config,
+      String jointName,
+      DoubleSupplier distanceMetersSupplier,
+      boolean allowCollisionReenable) {
+    Optional<CadRobotManifest> manifestOpt = config.getManifest();
+    if (manifestOpt.isEmpty()) {
+      return;
+    }
+    CadRobotManifest manifest = manifestOpt.get();
+    CadJointManifest joint;
+    try {
+      joint = manifest.getJoint(jointName);
+    } catch (IllegalArgumentException e) {
+      return;
+    }
+    if (!config.hasComponent(joint.childLink())) {
+      return;
+    }
+    Supplier<Pose3d> local =
+        () -> {
+          double d = distanceMetersSupplier.getAsDouble() * (joint.inverted() ? -1.0 : 1.0);
+          Translation3d delta =
+              switch (joint.axis()) {
+                case X -> new Translation3d(d, 0.0, 0.0);
+                case Y -> new Translation3d(0.0, d, 0.0);
+                case Z -> new Translation3d(0.0, 0.0, d);
+              };
+          return new Pose3d(joint.originMeters(), joint.originRotation())
+              .transformBy(new Transform3d(delta, new Rotation3d()))
+              .transformBy(joint.zeroOffset());
+        };
+    config.withComponentPoseSupplier(
+        joint.childLink(),
+        chainFromManifest(config, manifest, joint, local),
+        allowCollisionReenable);
+  }
+
+  private static Supplier<Pose3d> chainFromManifest(
+      CadRobotConfig config,
+      CadRobotManifest manifest,
+      CadJointManifest joint,
+      Supplier<Pose3d> localJointPoseSupplier) {
+    String chassisName = manifest.chassis().map(CadLinkManifest::name).orElse("Chassis");
+    String parentLink = joint.parentLink();
+    if (parentLink == null
+        || parentLink.isBlank()
+        || parentLink.equals(chassisName)
+        || parentLink.equalsIgnoreCase("Chassis")) {
+      return localJointPoseSupplier;
+    }
+
+    Map<String, CadJointManifest> parentJointByChild = new LinkedHashMap<>();
+    for (CadJointManifest j : manifest.joints()) {
+      parentJointByChild.putIfAbsent(j.childLink(), j);
+    }
+
+    List<CadJointManifest> intermediateJoints = new ArrayList<>();
+    Set<String> visited = new LinkedHashSet<>();
+    String cur = parentLink;
+    String liveAncestorLink = null;
+    while (cur != null
+        && !cur.isBlank()
+        && !cur.equals(chassisName)
+        && !cur.equalsIgnoreCase("Chassis")
+        && visited.add(cur)) {
+      if (config.hasComponent(cur)) {
+        liveAncestorLink = cur;
+        break;
+      }
+      CadJointManifest ancestorJoint = parentJointByChild.get(cur);
+      if (ancestorJoint == null) {
+        break;
+      }
+      intermediateJoints.add(ancestorJoint);
+      cur = ancestorJoint.parentLink();
+    }
+
+    Collections.reverse(intermediateJoints);
+    Pose3d intermediatePose = new Pose3d();
+    for (CadJointManifest j : intermediateJoints) {
+      intermediatePose =
+          intermediatePose.transformBy(new Transform3d(j.originMeters(), j.originRotation()));
+      if (!j.zeroOffset().equals(new Transform3d())) {
+        intermediatePose = intermediatePose.transformBy(j.zeroOffset());
+      }
+    }
+    final Transform3d intermediateTransform =
+        new Transform3d(intermediatePose.getTranslation(), intermediatePose.getRotation());
+    final boolean hasIntermediate = !intermediateJoints.isEmpty();
+
+    if (liveAncestorLink != null) {
+      final String ancestorKey = liveAncestorLink;
+      Supplier<Pose3d> dynamicAncestor =
+          () -> {
+            Pose3d base =
+                config
+                    .getComponentPoseSupplier(ancestorKey)
+                    .map(Supplier::get)
+                    .orElseGet(Pose3d::new);
+            return hasIntermediate ? base.transformBy(intermediateTransform) : base;
+          };
+      return YamsMechanismBridge.chainParentChild(dynamicAncestor, localJointPoseSupplier);
+    }
+
+    if (hasIntermediate) {
+      final Pose3d fixedPrefix = intermediatePose;
+      return YamsMechanismBridge.chainParentChild(() -> fixedPrefix, localJointPoseSupplier);
+    }
+    return localJointPoseSupplier;
+  }
+
   private static Translation3d findScoringTargetCenter(List<FieldObstacle3d> obstacles) {
     for (FieldObstacle3d obs : obstacles) {
       if (obs.scoringTarget()) {
@@ -256,10 +554,6 @@ public final class YacSim3dVisualizer implements AutoCloseable {
     return new Translation3d(DEFAULT_HUB_X, DEFAULT_HUB_Y, DEFAULT_HUB_Z);
   }
 
-  /**
-   * 4-iteration RK4-matched Shoot-on-the-Move ballistic solver compensating for gravity, quadratic
-   * aerodynamic drag, Magnus spin lift, and robot chassis velocity.
-   */
   private static SolvedShot solveRk4Shot(
       ProjectileSpec spec,
       Translation3d origin,
@@ -395,6 +689,14 @@ public final class YacSim3dVisualizer implements AutoCloseable {
 
   public int getCollisionTicks() {
     return collisionTicks;
+  }
+
+  public boolean isUsingGears2181Urdf() {
+    return usingGears2181Urdf;
+  }
+
+  public String getRobotModelName() {
+    return robotModelName;
   }
 
   @Override

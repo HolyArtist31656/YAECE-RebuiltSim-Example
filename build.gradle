@@ -1,12 +1,15 @@
 plugins {
   id 'java'
   id 'application'
+  id 'org.wpilib.WPILibRepositoriesPlugin' version '2027.0.0'
+  id 'org.wpilib.GradleRIO' version '2027.0.0-alpha-8'
   id 'com.diffplug.spotless' version '8.0.0'
 }
 
 def wpilibVersion = property('wpilibVersion')
 def yaeceVersion = property('yaeceVersion')
 def yacsimVersion = property('yacsimVersion')
+def yaplVersion = property('yaplVersion')
 
 java {
   toolchain {
@@ -18,6 +21,7 @@ application {
   mainClass = 'frc.robot.RebuiltSimRunner'
   applicationDefaultJvmArgs = [
     '--add-opens=java.base/jdk.internal.vm=ALL-UNNAMED',
+    '--add-exports=java.base/jdk.internal.vm=ALL-UNNAMED',
     '--enable-native-access=ALL-UNNAMED'
   ]
 }
@@ -25,12 +29,8 @@ application {
 repositories {
   mavenLocal()
   maven {
-    name = 'WPILibDevelopment'
-    url = uri('https://frcmaven.wpi.edu/artifactory/development')
-  }
-  maven {
-    name = 'WPILibRelease'
-    url = uri('https://frcmaven.wpi.edu/artifactory/release')
+    name = 'YASS'
+    url = uri('https://cdn.yassrobotics.com/')
   }
   maven {
     name = 'YAECEPages'
@@ -43,55 +43,33 @@ repositories {
   mavenCentral()
 }
 
-configurations {
-  wpilibNatives
-}
+wpilibRepositories.use2027Repos()
+wpilibRepositories.addAllReleaseRepositories(project)
+wpilibRepositories.addAllDevelopmentRepositories(project)
 
 dependencies {
   implementation "io.github.holyartist31656.yaece:yaece-commands3:${yaeceVersion}"
   implementation "yacsim:YACSim-core:${yacsimVersion}"
+  implementation "yapl:yapl-core:${yaplVersion}"
+  implementation "yapl:yapl-commands3:${yaplVersion}"
 
-  implementation "org.wpilib.wpimath:wpimath-java:${wpilibVersion}"
-  implementation "org.wpilib.wpiunits:wpiunits-java:${wpilibVersion}"
-  implementation "org.wpilib.wpiutil:wpiutil-java:${wpilibVersion}"
-  implementation "org.wpilib.wpilibj:wpilibj-java:${wpilibVersion}"
-  implementation "org.wpilib.ntcore:ntcore-java:${wpilibVersion}"
+  implementation wpi.java.deps.wpilib()
   implementation "org.wpilib:commandsv3-java:${wpilibVersion}"
-
-  runtimeOnly 'us.hebi.quickbuf:quickbuf-runtime:1.3.3'
-  runtimeOnly 'org.ejml:ejml-simple:0.43.1'
-
-  wpilibNatives "org.wpilib.ntcore:ntcore-cpp:${wpilibVersion}:windowsx86-64@zip"
-  wpilibNatives "org.wpilib.wpinet:wpinet-cpp:${wpilibVersion}:windowsx86-64@zip"
-  wpilibNatives "org.wpilib.wpiutil:wpiutil-cpp:${wpilibVersion}:windowsx86-64@zip"
-  wpilibNatives "org.wpilib.datalog:datalog-cpp:${wpilibVersion}:windowsx86-64@zip"
+  nativeRelease wpi.java.deps.wpilibJniRelease(wpi.platforms.desktop)
 
   testImplementation platform('org.junit:junit-bom:5.11.4')
   testImplementation 'org.junit.jupiter:junit-jupiter'
   testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
-tasks.register('extractWpilibNatives', Copy) {
-  from { configurations.wpilibNatives.collect { zipTree(it) } }
-  include '**/shared/*.dll'
-  eachFile { path = name }
-  includeEmptyDirs = false
-  into layout.buildDirectory.dir('natives')
-}
-
-tasks.named('run') {
-  dependsOn 'extractWpilibNatives'
-  doFirst {
-    def nativeDir = layout.buildDirectory.dir('natives').get().asFile.absolutePath
-    jvmArgs "-Djava.library.path=${nativeDir}", "-Dyaece.nativeDir=${nativeDir}"
-    environment 'PATH', "${nativeDir};${System.getenv('PATH')}"
-  }
-}
+wpi.java.configureTestTasks(test)
 
 tasks.withType(Test).configureEach {
   useJUnitPlatform()
-  maxHeapSize = '256m'
-  jvmArgs '--add-opens=java.base/jdk.internal.vm=ALL-UNNAMED'
+  maxHeapSize = '512m'
+  jvmArgs '--add-opens=java.base/jdk.internal.vm=ALL-UNNAMED',
+          '--add-exports=java.base/jdk.internal.vm=ALL-UNNAMED',
+          '--enable-native-access=ALL-UNNAMED'
   testLogging {
     events 'passed', 'skipped', 'failed'
     exceptionFormat = 'full'
@@ -101,7 +79,7 @@ tasks.withType(Test).configureEach {
 spotless {
   java {
     target 'src/**/*.java'
-    googleJavaFormat('1.28.0')
+    googleJavaFormat('1.28.0').skipJavadocFormatting()
     removeUnusedImports()
     trimTrailingWhitespace()
     endWithNewline()

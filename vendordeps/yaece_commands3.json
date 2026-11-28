@@ -2,8 +2,8 @@
   "fileName": "yaece_commands3.json",
   "name": "YAECE (Yet Another Encounter Control Engine - Commands v3)",
   "version": "2027.6.6-alpha1",
-  "frcYear": "2027",
-  "wpilibYear": "2027",
+  "frcYear": "2027_alpha7",
+  "wpilibYear": "2027_alpha7",
   "uuid": "7d9c4b2e-5f81-4a3c-9e62-218100002027",
   "mavenUrls": [
     "https://holyartist31656.github.io/YAECE/maven/releases/"

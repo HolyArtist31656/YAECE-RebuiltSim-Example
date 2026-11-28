@@ -22,6 +22,16 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Build and publish YAECE, YACS, and YAPL to mavenLocal
+        run: |
+          mkdir -p "${RUNNER_TEMP}/_deps"
+          git clone --depth 1 https://github.com/HolyArtist31656/YAECE.git "${RUNNER_TEMP}/_deps/YAECE"
+          git clone --depth 1 https://github.com/HolyArtist31656/YACS.git "${RUNNER_TEMP}/_deps/YACS"
+          git clone --depth 1 https://github.com/HolyArtist31656/YAPL.git "${RUNNER_TEMP}/_deps/YAPL"
+          (cd "${RUNNER_TEMP}/_deps/YAECE" && chmod +x gradlew && ./gradlew publishToMavenLocal -x test)
+          (cd "${RUNNER_TEMP}/_deps/YACS/vendordep" && chmod +x gradlew && ./gradlew publishToMavenLocal -x test)
+          (cd "${RUNNER_TEMP}/_deps/YAPL" && chmod +x gradlew && ./gradlew publishToMavenLocal -x test)
+
       - name: Check formatting and run tests
         run: |
           chmod +x gradlew

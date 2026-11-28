@@ -1,36 +1,38 @@
-# YAECE-RebuiltSim-Example (WPILib 2027_alpha7 / Java 25)
+# YAECE-RebuiltSim-Example (WPILib 2027.0.0-alpha-8 / Java 25)
 
-A complete, runnable example FRC 2027 robot project consuming **YAECE `v2027.1.0-alpha1`** (`io.github.holyartist31656.yaece:yaece-commands3:2027.1.0-alpha1`) in a full 160-second **6-robot FRC 2026 REBUILT** simulation.
+Full-stack **FRC 2027** simulation and integration example combining:
 
-## What This Example Exercises
+* **[YAECE](https://github.com/HolyArtist31656/YAECE)** (`2027.6.6-alpha1`) — Tactical world model, occlusion-aware FOV clearing, 3v3 `MatchRoster` scouting, and dynamic `ShotReadinessGate`
+* **[YACS](https://github.com/HolyArtist31656/YACS)** (`2027.6.6-alpha1`) — 3D CAD physics, dynamic weight transfer, tire slip curves, terrain bump heightmaps, and `PathTrajectoryValidator`
+* **[YAPL](https://github.com/HolyArtist31656/YAPL)** (`2027.0.0-alpha1`) — Pure-FSM Theta* pathfinding, polyline following, polar close-in alignment, and CBF obstacle filtering
 
-- **Bundled 2026 REBUILT Season Config**: Loads `/yaece/seasons/season_2026_rebuilt.json` directly from the YAECE JAR.
-- **25-Second Active/Inactive HUB Shifts**: Drives `yaece.setDynamicKeyActive("hub_active", ...)` and `setDynamicKeyTimeRemaining(...)` across AUTO, Transition, Shifts 1–4, and Endgame.
-- **6-Robot Field + 16 Floor FUEL**: Simulates ego swerve (`SimSwerveSubsystem`), 12-FUEL hopper/shooter (`SimFuelMechanism`), 2 moving allies, and 3 moving opponents (including an Endgame climber inside the Red TOWER G420 zone).
-- **Commands v3 Coroutine + Instant Driver Override**: Wires `YamsSwerveHooks.create(...)` and `YaeceCommandFactory.runAutonomousEncounter(...)`.
-- **AUTO_ADAPTIVE Defense & Score Ledger**: Reconciles self-scored FUEL with timestamped opponent observations.
+## Prerequisites
 
-## Run Locally on Windows 11 (Right Next to Your `YAECE` Clone)
+* **JDK 25** (Adoptium Temurin 25 or WPILib 2027 JDK)
+* **WPILib `2027.0.0-alpha-8`**
 
-```powershell
-$env:JAVA_HOME = "C:\Users\Public\wpilib\2027_alpha7\jdk"
-$env:Path      = "$env:JAVA_HOME\bin;$env:Path"
+## Running Tests & Simulation
 
-# 1. Publish YAECE v2027.1.0-alpha1 to your local Maven cache (~/.m2)
-Set-Location "C:\Users\nmoe1\Documents\GitHub\YAECE"
-.\gradlew.bat publishToMavenLocal
+If building against local checkouts of `YAECE`, `YACS`, and `YAPL`, publish them to your local Maven repository first:
 
-# 2. Extract example project and reuse the Gradle 9.4.1 wrapper from YAECE
-$zipPath    = "$env:USERPROFILE\Downloads\YAECE-RebuiltSim-Example-v2027.1.0-alpha1.zip"
-$githubRoot = "C:\Users\nmoe1\Documents\GitHub"
-$exDir      = Join-Path $githubRoot "YAECE-RebuiltSim-Example"
-
-Expand-Archive -Path $zipPath -DestinationPath $githubRoot -Force
-Copy-Item "C:\Users\nmoe1\Documents\GitHub\YAECE\gradlew"     $exDir -Force
-Copy-Item "C:\Users\nmoe1\Documents\GitHub\YAECE\gradlew.bat" $exDir -Force
-Copy-Item "C:\Users\nmoe1\Documents\GitHub\YAECE\gradle"      $exDir -Recurse -Force
-
-# 3. Format, run all 4 end-to-end JUnit 5 tests, and run the 160-second match sim
-Set-Location $exDir
-.\gradlew.bat spotlessApply test run
+```bash
+# Run inside each sibling repository checkout if using local snapshots:
+./gradlew publishToMavenLocal
 ```
+
+Then verify formatting, run all integration tests, and launch the simulation:
+
+```bash
+./gradlew spotlessCheck test
+./gradlew run
+```
+
+## Key Entrypoints
+
+* `frc.robot.FullStack2027Coordinator` — Wires `YAPL` pathfinding/control, `YACS` chassis dynamics & trajectory validation, and `YAECE` world model & shot gating together.
+* `frc.robot.FullStack2027IntegrationTest` — End-to-end JUnit 5 verification of path arrival, physics feasibility, FOV piece clearing, and post-bump shot readiness.
+* `frc.robot.RebuiltSimRunner` — 6-robot FRC 2026 REBUILT field simulation harness.
+
+## License
+
+This repository is licensed under the **GNU Lesser General Public License v3.0 or later (`LGPL-3.0-or-later`)**, matching YAMS, YACS, YAECE, and YAPL. See [LICENSE.txt](LICENSE.txt) for details.

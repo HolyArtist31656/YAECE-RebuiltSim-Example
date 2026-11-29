@@ -1,0 +1,14 @@
+[Unit]
+Description=YAECE Team 2181 PhotonVision Coprocessor (OPi5 Pro Node 1)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStartPre=/usr/sbin/rfkill block all
+ExecStart=/usr/bin/java -Xmx1024m -jar /opt/photonvision/photonvision.jar
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

@@ -59,6 +59,8 @@ dependencies {
 
   testImplementation platform('org.junit:junit-bom:5.11.4')
   testImplementation 'org.junit.jupiter:junit-jupiter'
+  implementation 'org.openjdk.jmh:jmh-core:1.37'
+  annotationProcessor 'org.openjdk.jmh:jmh-generator-annprocess:1.37'
   testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
@@ -90,4 +92,22 @@ tasks.register('checkYaplConfigSync') {
   group = 'verification'
   description = 'Runs alpha8 config-sync and integration verification tests.'
   dependsOn tasks.named('test')
+}
+
+tasks.register('runWaypointCBenchmarksG1', JavaExec) {
+  group = 'verification'
+  description = 'Runs Waypoint C JMH -prof gc benchmarks under G1GC + JEP 519 compact object headers.'
+  classpath = sourceSets.main.runtimeClasspath
+  mainClass = 'org.openjdk.jmh.Main'
+  jvmArgs = ['-XX:+UseG1GC', '-XX:+UseCompactObjectHeaders', '-Xmx256m']
+  args = ['WaypointCHotLoopBenchmark', '-prof', 'gc']
+}
+
+tasks.register('runWaypointCBenchmarksZgc', JavaExec) {
+  group = 'verification'
+  description = 'Runs Waypoint C JMH -prof gc benchmarks under ZGC + JEP 519 compact object headers.'
+  classpath = sourceSets.main.runtimeClasspath
+  mainClass = 'org.openjdk.jmh.Main'
+  jvmArgs = ['-XX:+UseZGC', '-XX:+UseCompactObjectHeaders', '-Xmx256m']
+  args = ['WaypointCHotLoopBenchmark', '-prof', 'gc']
 }

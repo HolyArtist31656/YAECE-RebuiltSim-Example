@@ -117,8 +117,7 @@ public final class Alpha8Wave1Coordinator {
     }
 
     double defenseVal =
-        oppProfile.defenseValuePerSecond(
-            shrunkenEpa / 150.0, 4.8, !status.isConfirmedInactive());
+        oppProfile.defenseValuePerSecond(shrunkenEpa / 150.0, 4.8, !status.isConfirmedInactive());
     NavGrid navGrid = new NavGrid(16.54, 8.21, 0.25);
     DisabledRobotObstaclePromoter promoter = new DisabledRobotObstaclePromoter(0.45, 0.10);
     if (status.isConfirmedInactive()) {

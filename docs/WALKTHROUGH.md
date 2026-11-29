@@ -1,0 +1,53 @@
+# Full-Stack 2027 Simulation Walkthrough
+
+Follow these steps to run the integrated `YAPL` + `YACS` + `YAECE` simulation on your workstation and inspect every telemetry layer in AdvantageScope.
+
+## Before you start
+
+Install WPILib `2027.0.0-alpha-8` (with Java 25) and AdvantageScope 2027, and make sure `YAECE`, `YACS`, and `YAPL` are published to your local Maven repository (`./gradlew publishToMavenLocal -x test` in each library repo).
+
+## Run and inspect the full stack
+
+{% stepper %}
+{% step %}
+### Run all JUnit 5 integration and 160-second soak tests
+
+Execute the full Spotless and test gate from the repository root:
+
+```sh
+./gradlew spotlessCheck test
+```
+
+**Check it:** Confirm `FullStack2027IntegrationTest`, `Elite2027FullStackIntegrationTest`, `FullMatch160sSoakTest`, and `PitSelfTestAndJpdaIntegrationTest` all pass with zero warnings or Spotless violations.
+{% endstep %}
+
+{% step %}
+### Launch the live 3D simulation server
+
+Start `RebuiltSimRunner` so YACSim and YAECE stream 3D poses, planned paths, and RK4 projectile arcs over NetworkTables 4 (port `5810`):
+
+```sh
+./gradlew run
+```
+
+**Check it:** Confirm the console prints match ticks without uncaught exceptions or OBB collision warnings.
+{% endstep %}
+
+{% step %}
+### Inspect telemetry in AdvantageScope 3D Field
+
+Open AdvantageScope, connect to `127.0.0.1` (NT4), open a **3D Field** tab, and drag in:
+
+- `/YACSim/SimTruthPose3d` (ground-truth 3D chassis pose)
+- `/YACSim/ComponentPoses` (articulated turret, hood, intake, and animated swerve wheels)
+- `yaece/telemetry/gamePieces` and `yaece/telemetry/recommendedTarget` (live tactical world model)
+- `yaece/telemetry/plannedPath` (YAPL obstacle-avoiding route)
+
+**Check it:** Confirm the robot navigates cleanly around obstacles, stows its hood during gather/defense, and lands RK4 Fuel arcs cleanly into the Hub target.
+{% endstep %}
+{% endstepper %}
+
+## If it did not work
+
+- **Gradle cannot resolve `yaece`, `yacsim`, or `yapl`:** Run `./gradlew publishToMavenLocal -x test` in `YAECE`, `YACS/vendordep`, and `YAPL`, and check that versions in `gradle.properties` match each library's `gradle.properties`.
+- **AdvantageScope shows no 3D robot model:** Verify AdvantageScope is connected to `127.0.0.1` on NT4 and that your custom asset folder points to the exported robot model.

@@ -85,3 +85,9 @@ spotless {
     endWithNewline()
   }
 }
+
+tasks.register('checkYaplConfigSync') {
+  group = 'verification'
+  description = 'Runs alpha8 config-sync and integration verification tests.'
+  dependsOn tasks.named('test')
+}

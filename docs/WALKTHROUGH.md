@@ -51,3 +51,9 @@ Open AdvantageScope, connect to `127.0.0.1` (NT4), open a **3D Field** tab, and 
 
 - **Gradle cannot resolve `yaece`, `yacsim`, or `yapl`:** Run `./gradlew publishToMavenLocal -x test` in `YAECE`, `YACS/vendordep`, and `YAPL`, and check that versions in `gradle.properties` match each library's `gradle.properties`.
 - **AdvantageScope shows no 3D robot model:** Verify AdvantageScope is connected to `127.0.0.1` on NT4 and that your custom asset folder points to the exported robot model.
+
+## alpha8 Wave 1 & Wave 2 Integration (2026-11-29)
+
+- **Wave 1 (`Alpha8Wave1Coordinator`):** Demonstrates offline `TbaEventCache` loading, `EmpiricalBayesTeamEstimator` shrinkage, `DisabledRobotDetector` fault detection, `DisabledRobotObstaclePromoter` NavGrid promotion, and `CadPhysicalSpecExtractor` single-source config sync.
+- **Wave 2 (`Alpha8Wave2Coordinator`):** Demonstrates `yaece.strategy` OR/game-theory solvers (`NextSlotOptimizer`, `AmplifyWindowScheduler`, `EndgameStoppingSolver`, `WpaObjectiveArbiter`, `OnlineCapabilityTracker`, `PhantomCbbaCoordinator`, `BlottoDefenseAllocator`), `MatchDegradationSimModel`, and YAPL `AttcCbfSafetyFilter`.
+- **Pit Sync & CI Drift Guard:** Stage offline event caches in the pits via `./gradlew yaecePitSync -PeventKey=2027mndu -PseasonYear=2027` in `YAECE`, and verify config parity via `./gradlew checkYaplConfigSync`.

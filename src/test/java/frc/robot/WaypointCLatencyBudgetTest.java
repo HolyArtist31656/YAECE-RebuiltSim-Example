@@ -56,7 +56,6 @@ class WaypointCLatencyBudgetTest {
     Arrays.sort(nanos);
     double p99Us = nanos[(int) (MEASURED_ITERS * 0.99)] / 1_000.0;
     assertTrue(
-        p99Us < MAX_P99_MICROS,
-        "Expected p99 < " + MAX_P99_MICROS + " us, got " + p99Us + " us");
+        p99Us < MAX_P99_MICROS, "Expected p99 < " + MAX_P99_MICROS + " us, got " + p99Us + " us");
   }
 }

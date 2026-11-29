@@ -1,38 +1,38 @@
-# YAECE-RebuiltSim-Example (WPILib 2027.0.0-alpha-8 / Java 25)
+# YAECE-RebuiltSim-Example (FRC 2027 Full-Stack Reference)
 
-Full-stack **FRC 2027** simulation and integration example combining:
+Complete runnable FRC 2027 simulation project demonstrating **YAECE** (`v2027.6.6-alpha7`), **YACS / YACSim** (`v2027.6.6-alpha7`), and **YAPL** (`v2027.0.0-alpha7`) working together on **WPILib `2027.0.0-alpha-8`** and **Java 25** (Commands v3, zero third-party runtime JARs, `LGPL-3.0-or-later`).
 
-* **[YAECE](https://github.com/HolyArtist31656/YAECE)** (`2027.6.6-alpha1`) — Tactical world model, occlusion-aware FOV clearing, 3v3 `MatchRoster` scouting, and dynamic `ShotReadinessGate`
-* **[YACS](https://github.com/HolyArtist31656/YACS)** (`2027.6.6-alpha1`) — 3D CAD physics, dynamic weight transfer, tire slip curves, terrain bump heightmaps, and `PathTrajectoryValidator`
-* **[YAPL](https://github.com/HolyArtist31656/YAPL)** (`2027.0.0-alpha1`) — Pure-FSM Theta* pathfinding, polyline following, polar close-in alignment, and CBF obstacle filtering
+## What Is Included
 
-## Prerequisites
+| Class | Role in the 2027 Full Stack |
+| :--- | :--- |
+| `RebuiltSimRunner` | Headless/live AdvantageScope NT4 simulation entry point (port `5810`) running a full 160-second match with 3D URDF kinematics and RK4 Fuel launches. |
+| `RebuiltRobotContainer` | Wires `SimSwerveSubsystem`, `SimFuelMechanism`, `RebuiltFieldSimulator`, `RebuiltShiftSchedule`, and `YacSim3dVisualizer`. |
+| `FullStack2027Coordinator` | Closed-loop autonomous cycle connecting YAPL Theta* pathfinding, YACS dynamic weight transfer + tire slip + terrain bump validation, and YAECE FOV negative clearing + dynamic post-bump shot gating. |
+| `Elite2027FullStackDemo` | Exercises all 7 `alpha5` elite FRC 2027 upgrades (`CoupledSwerveAccelLimiter`, `BoundedPathCache`, `AutoHandoffGenerator`, `RobustShotSelector`, `ConstantRpmKickerTrimModel`, `QuadraticPickupPlanner`, `CoprocessorLinkWatchdog`, `HardwareStampedParams`, `ShadowPoseComparator`, `EventBallisticTrim`). |
 
-* **JDK 25** (Adoptium Temurin 25 or WPILib 2027 JDK)
-* **WPILib `2027.0.0-alpha-8`**
+## Automated Integration & Soak Suites
 
-## Running Tests & Simulation
+| Test Suite | What It Verifies |
+| :--- | :--- |
+| `FullStack2027IntegrationTest` | End-to-end YAPL + YACS + YAECE autonomous cycle with FOV ghost-piece clearing and post-bump shot gating. |
+| `Elite2027FullStackIntegrationTest` | All 7 `alpha5` elite FRC 2027 features running together deterministically. |
+| `FullMatch160sSoakTest` | `PreMatchSelfTest` GO/NO-GO boot validation + 8,000-tick (160 s at 50 Hz) Blue/Red mirrored full-match soak. |
+| `PitSelfTestAndJpdaIntegrationTest` | `PitActuationSelfTest` (polarity, travel, battery `R_int`) + `JpdaTrackAssociator` crossing-target weight splitting. |
 
-If building against local checkouts of `YAECE`, `YACS`, and `YAPL`, publish them to your local Maven repository first:
+## Quick Start
 
-```bash
-# Run inside each sibling repository checkout if using local snapshots:
-./gradlew publishToMavenLocal
+1. Publish local builds of `YAECE`, `YACS`, and `YAPL` to `mavenLocal` (or let GitHub Actions CI build them automatically via `.github/workflows/ci.yml`).
+2. Run formatting checks and all integration/soak tests:
+
+```sh
+./gradlew spotlessCheck test
 ```
 
-Then verify formatting, run all integration tests, and launch the simulation:
+3. Launch the live AdvantageScope 3D simulation runner:
 
-```bash
-./gradlew spotlessCheck test
+```sh
 ./gradlew run
 ```
 
-## Key Entrypoints
-
-* `frc.robot.FullStack2027Coordinator` — Wires `YAPL` pathfinding/control, `YACS` chassis dynamics & trajectory validation, and `YAECE` world model & shot gating together.
-* `frc.robot.FullStack2027IntegrationTest` — End-to-end JUnit 5 verification of path arrival, physics feasibility, FOV piece clearing, and post-bump shot readiness.
-* `frc.robot.RebuiltSimRunner` — 6-robot FRC 2026 REBUILT field simulation harness.
-
-## License
-
-This repository is licensed under the **GNU Lesser General Public License v3.0 or later (`LGPL-3.0-or-later`)**, matching YAMS, YACS, YAECE, and YAPL. See [LICENSE.txt](LICENSE.txt) for details.
+See [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) for a step-by-step student walkthrough of inspecting the 3D field, planned paths, and RK4 Fuel arcs in AdvantageScope.

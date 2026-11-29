@@ -22,6 +22,7 @@ public final class SimSwerveSubsystem {
   private static final double MAX_LINEAR_MPS = 4.6;
   private static final double MAX_ANGULAR_RAD_PER_SEC = 7.0;
   private static final double POSITION_TOLERANCE_M = 0.12;
+  private static final double HEADING_TOLERANCE_RAD = Math.toRadians(3.0);
 
   private Pose2d pose;
   private Pose2d activeSetpoint;
@@ -122,7 +123,10 @@ public final class SimSwerveSubsystem {
   }
 
   public boolean isAtPose(Pose2d target) {
-    return pose.getTranslation().getDistance(target.getTranslation()) <= POSITION_TOLERANCE_M;
+    double dist = pose.getTranslation().getDistance(target.getTranslation());
+    double headingErr =
+        Math.abs(wrapRadians(target.getRotation().getRadians() - pose.getRotation().getRadians()));
+    return dist <= POSITION_TOLERANCE_M && headingErr <= HEADING_TOLERANCE_RAD;
   }
 
   /** Commands v3 coroutine that drives smoothly to {@code targetPose} until within tolerance. */

@@ -1,0 +1,16 @@
+[Unit]
+Description=YAECE Team 2181 Synapse Perception Publisher (OPi5 Pro Node 2)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment=NT4_SERVER=10.21.81.2
+Environment=YAECE_PROTOCOL_VERSION=1
+ExecStartPre=/usr/sbin/rfkill block all
+ExecStart=/opt/yaece-synapse/venv/bin/python /opt/yaece-synapse/run_synapse.py --server 10.21.81.2
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

@@ -207,7 +207,7 @@ public final class RebuiltRobotContainer {
         minY = Math.min(minY, v.getY());
         maxY = Math.max(maxY, v.getY());
       }
-      grid.addStaticRect(minX - 0.45, minY - 0.45, maxX + 0.45, maxY + 0.45);
+      grid.addStaticRect(minX, minY, maxX, maxY, 0.45);
     }
     return grid;
   }

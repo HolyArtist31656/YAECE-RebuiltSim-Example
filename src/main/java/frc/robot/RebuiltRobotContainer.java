@@ -300,10 +300,7 @@ public final class RebuiltRobotContainer {
         latestPathWaypoints.size() < 2
             || pathBlocked
             || (simTimeSec - lastReplanSec) >= REPLAN_INTERVAL_SEC
-            || latestPathWaypoints
-                    .get(latestPathWaypoints.size() - 1)
-                    .getDistance(goalPos)
-                > 0.75;
+            || latestPathWaypoints.get(latestPathWaypoints.size() - 1).getDistance(goalPos) > 0.75;
 
     if (needsReplan) {
       yaplNavGrid.clearDynamicObstacles();
@@ -364,7 +361,8 @@ public final class RebuiltRobotContainer {
             && egoPos.getDistance(ourHub) <= SOTM_MAX_RANGE_M;
 
     OptionalDouble omegaOverride = OptionalDouble.empty();
-    double desiredHeadingRad = Math.atan2(activeTarget.getY() - egoPos.getY(), activeTarget.getX() - egoPos.getX());
+    double desiredHeadingRad =
+        Math.atan2(activeTarget.getY() - egoPos.getY(), activeTarget.getX() - egoPos.getX());
     if (canShootOnTheMove || rec.intent() == EncounterIntent.SCORE) {
       ShootOnTheMoveSolver.SotmSolution sol =
           sotmSolver.solve(
@@ -390,11 +388,15 @@ public final class RebuiltRobotContainer {
             : 0.0;
     double vxCmd = distToWp > 1e-4 ? (dx / distToWp) * desiredSpeed : 0.0;
     double vyCmd = distToWp > 1e-4 ? (dy / distToWp) * desiredSpeed : 0.0;
-    double headingErr = wrapRadians(desiredHeadingRad - swerve.getPose2d().getRotation().getRadians());
+    double headingErr =
+        wrapRadians(desiredHeadingRad - swerve.getPose2d().getRotation().getRadians());
     double omegaCmd =
-        omegaOverride.isPresent() ? headingErr * 5.0 + omegaOverride.getAsDouble() : headingErr * 4.5;
+        omegaOverride.isPresent()
+            ? headingErr * 5.0 + omegaOverride.getAsDouble()
+            : headingErr * 4.5;
 
-    List<AttcCbfSafetyFilter.AdversarialObstacle> cbfObstacles = new ArrayList<>(oppPositions.size());
+    List<AttcCbfSafetyFilter.AdversarialObstacle> cbfObstacles =
+        new ArrayList<>(oppPositions.size());
     for (Translation2d opp : oppPositions) {
       cbfObstacles.add(new AttcCbfSafetyFilter.AdversarialObstacle(opp, 0.0, 0.0, 0.72, 2.5, 0.06));
     }
@@ -461,7 +463,7 @@ public final class RebuiltRobotContainer {
 
   private Translation2d resolveContinuousGoal(
       TacticalRecommendation rec, RebuiltShiftSchedule.ShiftState shift, Translation2d egoPos) {
-    // 20-second Autonomous period: shoot preloaded 8 FUEL on the move, sweep Neutral Zone, then dump
+    // 20s Autonomous: shoot 8 preloaded FUEL on the move, sweep Neutral Zone, then dump
     if (simTimeSec <= 20.0) {
       if (simTimeSec < 3.5 && mechanism.getHeldFuelCount() > 0) {
         return new Translation2d(3.8, 4.4);
@@ -505,8 +507,7 @@ public final class RebuiltRobotContainer {
     return false;
   }
 
-  private static double distancePointToSegment(
-      Translation2d p, Translation2d a, Translation2d b) {
+  private static double distancePointToSegment(Translation2d p, Translation2d a, Translation2d b) {
     double abx = b.getX() - a.getX();
     double aby = b.getY() - a.getY();
     double lenSq = abx * abx + aby * aby;

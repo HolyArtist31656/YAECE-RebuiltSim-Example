@@ -261,8 +261,7 @@ public final class RebuiltFieldSimulator {
   public List<RobotObservation> observeOtherRobots(double elapsedSec, double timestampSec) {
     List<RobotObservation> robots = new ArrayList<>(agents.size());
     for (SimAgent agent : agents) {
-      double heading =
-          Math.hypot(agent.vx, agent.vy) > 0.1 ? Math.atan2(agent.vy, agent.vx) : 0.0;
+      double heading = Math.hypot(agent.vx, agent.vy) > 0.1 ? Math.atan2(agent.vy, agent.vx) : 0.0;
       robots.add(
           RobotObservation.fieldRobot(
               new Pose3d(

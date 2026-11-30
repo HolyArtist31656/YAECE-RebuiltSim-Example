@@ -1,0 +1,11 @@
+{
+  "name": "Rebuilt2027",
+  "path_groups": [
+    "CenterHubCycle",
+    "SourceFeed"
+  ],
+  "robot": {
+    "robot_length_meters": 0.88,
+    "robot_width_meters": 0.88
+  }
+}

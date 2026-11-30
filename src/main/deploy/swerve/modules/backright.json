@@ -1,0 +1,22 @@
+{
+  "location": {
+    "front": -11.0,
+    "left": -11.0
+  },
+  "drive": {
+    "type": "krakenx60foc_talonfx",
+    "id": 41,
+    "canbus": "0"
+  },
+  "angle": {
+    "type": "krakenx60foc_talonfx",
+    "id": 42,
+    "canbus": "0"
+  },
+  "absoluteEncoder": {
+    "type": "cancoder_can",
+    "id": 43,
+    "canbus": "0",
+    "offset": 0.0
+  }
+}

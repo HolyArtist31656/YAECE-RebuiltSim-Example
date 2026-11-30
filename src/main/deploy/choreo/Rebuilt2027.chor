@@ -1,0 +1,68 @@
+{
+  "name": "Rebuilt2027",
+  "variables": {
+    "poses": {},
+    "expressions": {}
+  },
+  "config": {
+    "frontLeft": {
+      "x": {
+        "exp": "0.2794 m",
+        "val": 0.2794
+      },
+      "y": {
+        "exp": "0.2794 m",
+        "val": 0.2794
+      }
+    },
+    "backLeft": {
+      "x": {
+        "exp": "-0.2794 m",
+        "val": -0.2794
+      },
+      "y": {
+        "exp": "0.2794 m",
+        "val": 0.2794
+      }
+    },
+    "mass": {
+      "exp": "59.0 kg",
+      "val": 59.0
+    },
+    "inertia": {
+      "exp": "6.2 kg * m^2",
+      "val": 6.2
+    },
+    "gearing": {
+      "exp": "6.12",
+      "val": 6.12
+    },
+    "radius": {
+      "exp": "0.0508 m",
+      "val": 0.0508
+    },
+    "vmax": {
+      "exp": "500.0 rad / s",
+      "val": 500.0
+    },
+    "tmax": {
+      "exp": "7.09 N * m",
+      "val": 7.09
+    },
+    "cof": 1.2,
+    "bumper": {
+      "front": {
+        "exp": "0.44 m",
+        "val": 0.44
+      },
+      "back": {
+        "exp": "0.44 m",
+        "val": 0.44
+      },
+      "side": {
+        "exp": "0.44 m",
+        "val": 0.44
+      }
+    }
+  }
+}

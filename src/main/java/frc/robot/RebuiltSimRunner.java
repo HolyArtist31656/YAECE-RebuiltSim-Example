@@ -20,12 +20,12 @@ import yaece.tactics.RobotKinematicsSpec;
 import yaece.tactics.TacticalRecommendation;
 
 /**
- * Standalone 160-second FRC 2026 REBUILT 6-robot simulation entry point ({@code .\gradlew.bat
+ * Standalone 160-second FRC 2026/2027 REBUILT 6-robot simulation entry point ({@code ./gradlew
  * run}).
  *
- * <p>Showcases YAECE Phases 1-8 paired with YACSim {@code v2027.5.0-alpha1} 3D CAD visualization
- * (including optional Team 2181 GEARS Onshape URDF via {@code --urdf <path>} or {@code
- * YACSIM_URDF_ZIP}) and RK4 ballistics ({@code --yacsim} or {@code --nt4 --realtime}).
+ * <p>Showcases YAPL (universal swerve config + YAGSL import + per-library overrides + 3-tool GUI
+ * sync + mid-path events + aTTC-CBF), YACS (3D CAD visualization + RK4 ballistics + match
+ * degradation), and YAECE (tactics + strategy solvers + coprocessor health).
  */
 public final class RebuiltSimRunner {
   private RebuiltSimRunner() {}
@@ -74,6 +74,24 @@ public final class RebuiltSimRunner {
       Thread.sleep(3000L);
     }
 
+    Path deployDir = Path.of("src", "main", "deploy");
+    if (Files.isRegularFile(deployDir.resolve("swerve").resolve("swervedrive.json"))) {
+      FullEcosystem2027Coordinator.EcosystemSummary eco =
+          FullEcosystem2027Coordinator.runShowcase(deployDir);
+      System.out.printf(
+          "[2027 Full Stack] YAGSL imported=%d | GUI Sync (PP/BLine/Choreo)=%s | "
+              + "MaxVel(PP=%.2f, BLine=%.2f, YAPL=%.2f m/s) | Events=%s | "
+              + "aTTC-CBF Vx=%.2f m/s | CoprocessorOK=%s%n",
+          eco.yagslImportedFieldCount(),
+          eco.deployConfigsInSync() ? "OK" : "DRIFT",
+          eco.pathPlannerEffectiveMaxVelMps(),
+          eco.blineEffectiveMaxVelMps(),
+          eco.yaplEffectiveMaxVelMps(),
+          eco.firedPathEvents(),
+          eco.wave2Summary().filteredClosingVx(),
+          eco.coprocessorHealthyAtStart());
+    }
+
     RebuiltRobotContainer robot =
         new RebuiltRobotContainer(AllianceSide.BLUE, AllianceSide.BLUE, nt4);
     robot.getYaece().setOptimizationObjective(OptimizationObjective.RANKING_POINTS);
@@ -89,7 +107,7 @@ public final class RebuiltSimRunner {
 
     var diag = robot.getDiagnosticReport();
     System.out.println(
-        "=== YAECE v2027.5.0-alpha1 + YACSim v2027.5.0-alpha1 | FRC 2026 REBUILT 160s Sim ===");
+        "=== YAPL + YAECE + YACSim (2027 alpha8+) | FRC REBUILT 160s Full-Stack Sim ===");
     System.out.printf(
         "[Boot Diagnostic] healthy=%s | errors=%d | warnings=%d | staticObstacles=%d | zones=%d | yacSim3d=%s | model=%s%n",
         diag.healthy(),

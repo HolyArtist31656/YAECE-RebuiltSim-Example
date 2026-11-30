@@ -207,7 +207,7 @@ public final class RebuiltRobotContainer {
         minY = Math.min(minY, v.getY());
         maxY = Math.max(maxY, v.getY());
       }
-      grid.addStaticRectangle(minX - 0.45, minY - 0.45, maxX + 0.45, maxY + 0.45);
+      grid.addStaticRect(minX - 0.45, minY - 0.45, maxX + 0.45, maxY + 0.45);
     }
     return grid;
   }
@@ -306,10 +306,10 @@ public final class RebuiltRobotContainer {
       yaplNavGrid.clearDynamicObstacles();
       for (Translation2d opp : oppPositions) {
         if (opp.getDistance(egoPos) > 0.95) {
-          yaplNavGrid.addDynamicCircle(opp.getX(), opp.getY(), 0.72);
+          yaplNavGrid.addDynamicCircle(opp, 0.72);
         }
       }
-      List<Translation2d> planned = yaplPathfinder.findPath(egoPos, goalPos);
+      List<Translation2d> planned = yaplPathfinder.findPath(egoPos, goalPos).orElse(List.of());
       if (planned.size() >= 2) {
         latestPathWaypoints = planned;
         activeWaypointIdx = 1;

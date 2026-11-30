@@ -12,7 +12,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.kinematics.ChassisVelocities;
-import yaece.perception.CoprocessorHealthMonitor;
+import yaece.bridges.CoprocessorHealthMonitor;
+import yaece.bridges.CoprocessorLinkWatchdog;
 import yapl.core.config.YaplConfigDriftChecker;
 import yapl.core.config.YaplConfigOverride;
 import yapl.core.config.YaplLibraryConfig;
@@ -149,10 +150,10 @@ public final class FullEcosystem2027Coordinator {
     }
 
     // Exercise YAECE CoprocessorHealthMonitor (healthy stream -> stale frame)
-    CoprocessorHealthMonitor health = new CoprocessorHealthMonitor(0.25, 0.15);
-    health.recordHeartbeat(1L, 10.00, 10.01);
-    boolean healthyAtStart = health.evaluate(10.05).healthy();
-    boolean flaggedStale = !health.evaluate(10.50).healthy();
+    CoprocessorLinkWatchdog watchdog = new CoprocessorLinkWatchdog(0.25, 0.20);
+    CoprocessorHealthMonitor health = new CoprocessorHealthMonitor(watchdog, 0.15, 0.02);
+    boolean healthyAtStart = health.evaluateFrame(1L, 10.00, 10.02).frameAccepted();
+    boolean flaggedStale = !health.evaluateFrame(2L, 10.00, 10.50).frameAccepted();
 
     // Exercise YACS MatchDegradationSimModel + YAPL AttcCbfSafetyFilter + all YAECE strategy
     Alpha8Wave2Coordinator.Wave2Summary wave2 = Alpha8Wave2Coordinator.runEndToEndVerification();

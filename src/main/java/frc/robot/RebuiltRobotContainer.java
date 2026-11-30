@@ -131,6 +131,8 @@ public final class RebuiltRobotContainer {
   private int totalSelfScored = 0;
   private int sotmShotsFired = 0;
   private int alternatePathReplans = 0;
+  private int lastPushedAllianceScore = -1;
+  private int lastPushedOpponentScore = -1;
   private Optional<ShootOnTheMoveSolver.SotmSolution> latestSotm = Optional.empty();
   private Optional<PolarAutoAlignController.ChassisVelocityCommand> latestAlign = Optional.empty();
   private List<Translation2d> latestPathWaypoints = List.of();
@@ -260,10 +262,18 @@ public final class RebuiltRobotContainer {
     // 2. Push dynamic Hub shift state AND live observed alliance/opponent scores (never -1)
     yaece.setDynamicKeyActive("hub_active", shift.ourHubActive());
     yaece.setDynamicKeyTimeRemaining("hub_active", shift.secondsRemainingInWindow());
-    double liveAllianceScore = totalSelfScored + fieldSim.getAllyScoredPoints();
-    double liveOpponentScore = fieldSim.getOpponentScoredPoints();
-    yaece.getLedger().updateObservedAllianceScore(liveAllianceScore, simTimeSec);
-    yaece.getLedger().updateOpponentObservedScore(liveOpponentScore, simTimeSec);
+    int liveAllianceScore = totalSelfScored + fieldSim.getAllyScoredPoints();
+    int liveOpponentScore = fieldSim.getOpponentScoredPoints();
+    if (liveAllianceScore != lastPushedAllianceScore
+        && (liveAllianceScore > 0 || yaece.getLedger().getEstimatedAllianceScore() == 0.0)) {
+      yaece.getLedger().updateObservedAllianceScore(liveAllianceScore, simTimeSec);
+      lastPushedAllianceScore = liveAllianceScore;
+    }
+    if (liveOpponentScore != lastPushedOpponentScore
+        && (liveOpponentScore > 0 || yaece.getLedger().getEstimatedOpponentScore() == 0.0)) {
+      yaece.getLedger().updateOpponentObservedScore(liveOpponentScore, simTimeSec);
+      lastPushedOpponentScore = liveOpponentScore;
+    }
     if (observedAlliancePub != null) {
       observedAlliancePub.set(liveAllianceScore);
     }
@@ -432,7 +442,7 @@ public final class RebuiltRobotContainer {
     }
     if (canShootOnTheMove && mechanism.tryShootOne()) {
       String siteId =
-          (rec.targetId() != null && !rec.targetId().isBlank())
+          (rec.intent() == EncounterIntent.SCORE && rec.targetId() != null && !rec.targetId().isBlank())
               ? rec.targetId()
               : "alliance_hub_close";
       yaece.recordSelfScored(siteId, "fuel", shift.period(), simTimeSec);

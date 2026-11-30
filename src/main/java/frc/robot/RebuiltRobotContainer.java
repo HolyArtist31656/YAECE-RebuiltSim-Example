@@ -270,12 +270,15 @@ public final class RebuiltRobotContainer {
     yaece.setDynamicKeyTimeRemaining("hub_active", shift.secondsRemainingInWindow());
     int liveAllianceScore = totalSelfScored + fieldSim.getAllyScoredPoints();
     int liveOpponentScore = fieldSim.getOpponentScoredPoints();
-    if (autoSyncObservedScores && liveAllianceScore != lastPushedAllianceScore
+    if (autoSyncObservedScores
+        && liveAllianceScore != lastPushedAllianceScore
         && liveAllianceScore >= yaece.getLedger().getEstimatedAllianceScore()) {
       yaece.getLedger().updateObservedAllianceScore(liveAllianceScore, simTimeSec);
       lastPushedAllianceScore = liveAllianceScore;
     }
-    if (autoSyncObservedScores && liveOpponentScore != lastPushedOpponentScore && liveOpponentScore > 0) {
+    if (autoSyncObservedScores
+        && liveOpponentScore != lastPushedOpponentScore
+        && liveOpponentScore > 0) {
       yaece.getLedger().updateOpponentObservedScore(liveOpponentScore, simTimeSec);
       lastPushedOpponentScore = liveOpponentScore;
     }

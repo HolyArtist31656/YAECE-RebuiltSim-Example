@@ -442,7 +442,9 @@ public final class RebuiltRobotContainer {
     }
     if (canShootOnTheMove && mechanism.tryShootOne()) {
       String siteId =
-          (rec.intent() == EncounterIntent.SCORE && rec.targetId() != null && !rec.targetId().isBlank())
+          (rec.intent() == EncounterIntent.SCORE
+                  && rec.targetId() != null
+                  && !rec.targetId().isBlank())
               ? rec.targetId()
               : "alliance_hub_close";
       yaece.recordSelfScored(siteId, "fuel", shift.period(), simTimeSec);

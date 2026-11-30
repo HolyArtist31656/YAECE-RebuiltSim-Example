@@ -108,11 +108,9 @@ public final class RebuiltFieldSimulator {
     opponentScoredPoints = 0;
     // 2 Blue Allies (fast game-playing cyclers)
     agents.add(
-        new SimAgent(
-            RobotAffiliation.ALLY, new Translation2d(2.4, 6.2), 4.3, 18, 6, false, false));
+        new SimAgent(RobotAffiliation.ALLY, new Translation2d(2.4, 6.2), 4.3, 18, 6, false, false));
     agents.add(
-        new SimAgent(
-            RobotAffiliation.ALLY, new Translation2d(2.4, 1.9), 4.4, 18, 6, false, false));
+        new SimAgent(RobotAffiliation.ALLY, new Translation2d(2.4, 1.9), 4.4, 18, 6, false, false));
     // 3 Red Opponents (254 scorer, 1678 endgame specialist, 9999 corridor defender)
     agents.add(
         new SimAgent(

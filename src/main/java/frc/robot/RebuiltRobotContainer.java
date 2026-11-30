@@ -61,7 +61,7 @@ import yapl.core.safety.AttcCbfSafetyFilter;
  * replanning around blocking opponents).
  */
 public final class RebuiltRobotContainer {
-  private static final double SOTM_MAX_RANGE_M = 6.2;
+  private static final double SOTM_MAX_RANGE_M = 3.8;
   private static final double REPLAN_INTERVAL_SEC = 0.28;
   private static final double BLOCKED_CORRIDOR_RADIUS_M = 1.25;
   private static final double WAYPOINT_HANDOFF_RADIUS_M = 0.55;
@@ -265,7 +265,7 @@ public final class RebuiltRobotContainer {
     int liveAllianceScore = totalSelfScored + fieldSim.getAllyScoredPoints();
     int liveOpponentScore = fieldSim.getOpponentScoredPoints();
     if (liveAllianceScore != lastPushedAllianceScore
-        && (liveAllianceScore > 0 || yaece.getLedger().getEstimatedAllianceScore() == 0.0)) {
+        && liveAllianceScore >= yaece.getLedger().getEstimatedAllianceScore()) {
       yaece.getLedger().updateObservedAllianceScore(liveAllianceScore, simTimeSec);
       lastPushedAllianceScore = liveAllianceScore;
     }
@@ -367,6 +367,7 @@ public final class RebuiltRobotContainer {
             && shift.ourHubActive()
             && mechanism.getHeldFuelCount() > 0
             && !latestHazardAutoTuck
+            && (ourAlliance == AllianceSide.BLUE ? egoPos.getX() <= 4.4 : egoPos.getX() >= 12.14)
             && egoPos.getDistance(ourHub) <= SOTM_MAX_RANGE_M;
 
     OptionalDouble omegaOverride = OptionalDouble.empty();

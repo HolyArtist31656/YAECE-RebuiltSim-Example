@@ -108,6 +108,7 @@ class RebuiltExampleRobotTest {
     RebuiltRobotContainer robot =
         new RebuiltRobotContainer(AllianceSide.BLUE, AllianceSide.BLUE, false);
     robot.getYaece().setPlayMode(PlayMode.DEFENSE);
+    robot.setAutoSyncObservedScores(false);
     robot.getYaece().setDefenseStrategyMode(DefenseStrategyMode.AUTO_ADAPTIVE);
 
     // Advance to t = 50s with a large alliance lead (+40 pts) -> should pick ZONE_DEFENSE

@@ -61,7 +61,8 @@ import yapl.core.safety.AttcCbfSafetyFilter;
  * replanning around blocking opponents).
  */
 public final class RebuiltRobotContainer {
-  private static final double SOTM_MAX_RANGE_M = 3.8;
+  private static final double SOTM_MIN_RANGE_M = 1.6;
+  private static final double SOTM_MAX_RANGE_M = 3.6;
   private static final double REPLAN_INTERVAL_SEC = 0.28;
   private static final double BLOCKED_CORRIDOR_RADIUS_M = 1.25;
   private static final double WAYPOINT_HANDOFF_RADIUS_M = 0.55;
@@ -133,6 +134,7 @@ public final class RebuiltRobotContainer {
   private int alternatePathReplans = 0;
   private int lastPushedAllianceScore = -1;
   private int lastPushedOpponentScore = -1;
+  private boolean autoSyncObservedScores = true;
   private Optional<ShootOnTheMoveSolver.SotmSolution> latestSotm = Optional.empty();
   private Optional<PolarAutoAlignController.ChassisVelocityCommand> latestAlign = Optional.empty();
   private List<Translation2d> latestPathWaypoints = List.of();
@@ -214,6 +216,10 @@ public final class RebuiltRobotContainer {
     return grid;
   }
 
+  public void setAutoSyncObservedScores(boolean enabled) {
+    this.autoSyncObservedScores = enabled;
+  }
+
   public void setRecordReplay(boolean enabled) {
     this.recordReplay = enabled;
   }
@@ -264,12 +270,12 @@ public final class RebuiltRobotContainer {
     yaece.setDynamicKeyTimeRemaining("hub_active", shift.secondsRemainingInWindow());
     int liveAllianceScore = totalSelfScored + fieldSim.getAllyScoredPoints();
     int liveOpponentScore = fieldSim.getOpponentScoredPoints();
-    if (liveAllianceScore != lastPushedAllianceScore
+    if (autoSyncObservedScores && liveAllianceScore != lastPushedAllianceScore
         && liveAllianceScore >= yaece.getLedger().getEstimatedAllianceScore()) {
       yaece.getLedger().updateObservedAllianceScore(liveAllianceScore, simTimeSec);
       lastPushedAllianceScore = liveAllianceScore;
     }
-    if (liveOpponentScore != lastPushedOpponentScore && liveOpponentScore > 0) {
+    if (autoSyncObservedScores && liveOpponentScore != lastPushedOpponentScore && liveOpponentScore > 0) {
       yaece.getLedger().updateOpponentObservedScore(liveOpponentScore, simTimeSec);
       lastPushedOpponentScore = liveOpponentScore;
     }
@@ -367,7 +373,8 @@ public final class RebuiltRobotContainer {
             && shift.ourHubActive()
             && mechanism.getHeldFuelCount() > 0
             && !latestHazardAutoTuck
-            && (ourAlliance == AllianceSide.BLUE ? egoPos.getX() <= 4.4 : egoPos.getX() >= 12.14)
+            && (ourAlliance == AllianceSide.BLUE ? egoPos.getX() <= 4.0 : egoPos.getX() >= 12.54)
+            && egoPos.getDistance(ourHub) >= SOTM_MIN_RANGE_M
             && egoPos.getDistance(ourHub) <= SOTM_MAX_RANGE_M;
 
     OptionalDouble omegaOverride = OptionalDouble.empty();

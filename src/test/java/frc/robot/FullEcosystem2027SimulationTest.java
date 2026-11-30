@@ -39,7 +39,7 @@ class FullEcosystem2027SimulationTest {
     assertEquals(59.0, summary.choreoEffectiveMassKg(), 1e-6);
     assertEquals(4.5, summary.yaplEffectiveMaxVelMps(), 1e-6);
     assertEquals(
-        List.of("deployIntake", "spinUpShooter", "aimTurret", "fireFuel"),
+        List.of("deployIntake", "aimTurret", "spinUpShooter", "fireFuel"),
         summary.firedPathEvents());
     assertTrue(summary.coprocessorHealthyAtStart());
     assertTrue(summary.coprocessorFlaggedStale());

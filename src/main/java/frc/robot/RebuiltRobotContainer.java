@@ -269,8 +269,7 @@ public final class RebuiltRobotContainer {
       yaece.getLedger().updateObservedAllianceScore(liveAllianceScore, simTimeSec);
       lastPushedAllianceScore = liveAllianceScore;
     }
-    if (liveOpponentScore != lastPushedOpponentScore
-        && (liveOpponentScore > 0 || yaece.getLedger().getEstimatedOpponentScore() == 0.0)) {
+    if (liveOpponentScore != lastPushedOpponentScore && liveOpponentScore > 0) {
       yaece.getLedger().updateOpponentObservedScore(liveOpponentScore, simTimeSec);
       lastPushedOpponentScore = liveOpponentScore;
     }

@@ -24,12 +24,16 @@ import yapl.core.events.YaplEventTracker;
 import yapl.core.events.YaplPathEvent;
 
 /**
- * End-to-end 2027 ecosystem coordinator uniting YAPL's single-source {@link YaplUniversalConfig}
- * (pulled from YAGSL {@code deploy/swerve/}), per-library {@link YaplConfigOverride} modifiers,
- * 3-tool GUI verification/auto-fix (PathPlanner, BLine, Choreo), mid-path {@link YaplPathEvent}
- * triggers, YACS match degradation simulation, and YAECE strategy and coprocessor health.
+ * End-to-end 2027 ecosystem coordinator configured to 6328 Darwin's verified DriveConstants (150
+ * lb, 6.0 MOI, 1.5 COF, 7.03125 R1 reduction, 33x34 in bumpers, 4.2 m/s linear), uniting YAPL's
+ * {@link YaplUniversalConfig}, per-library {@link YaplConfigOverride} modifiers, 3-tool GUI
+ * verification/auto-fix, mid-path {@link YaplPathEvent} triggers, YACS, and YAECE.
  */
 public final class FullEcosystem2027Coordinator {
+
+  private static final double DARWIN_MASS_KG = 150.0 * 0.45359237;
+  private static final double DARWIN_LENGTH_M = 33.0 * 0.0254;
+  private static final double DARWIN_WIDTH_M = 34.0 * 0.0254;
 
   /** Immutable summary of the full-ecosystem verification and simulation showcase. */
   public record EcosystemSummary(
@@ -48,23 +52,23 @@ public final class FullEcosystem2027Coordinator {
   private FullEcosystem2027Coordinator() {}
 
   /**
-   * Builds Team 2181 GEARS's shared {@link YaplUniversalConfig} by importing hardware parameters
-   * from {@code deployDir/swerve}, supplementing robot-level physics and PIDs, and attaching
+   * Builds 6328 Darwin's shared {@link YaplUniversalConfig} by importing swerve hardware from
+   * {@code deployDir/swerve}, supplementing Darwin's physical and PID specs, and attaching
    * per-library {@link YaplConfigOverride} modifiers.
    */
   public static YaplUniversalConfig buildUniversalConfig(Path deployDir) throws IOException {
     Objects.requireNonNull(deployDir, "deployDir must not be null");
     return YaplUniversalConfig.builderFromYagsl(deployDir.resolve("swerve"))
-        .robotMassKg(58.0)
-        .robotMoiKgM2(6.2)
-        .maxDriveSpeedMps(4.8)
-        .wheelCof(1.2)
-        .motorMaxAngularVelocityRadPerSec(500.0)
+        .robotMassKg(DARWIN_MASS_KG)
+        .robotMoiKgM2(6.0)
+        .maxDriveSpeedMps(4.2)
+        .wheelCof(1.5)
+        .motorMaxAngularVelocityRadPerSec(580.0)
         .motorMaxTorqueNm(7.09)
-        .bumperSizeMeters(0.88, 0.88)
-        .maxLinearVelocityMps(4.5)
+        .bumperSizeMeters(DARWIN_LENGTH_M, DARWIN_WIDTH_M)
+        .maxLinearVelocityMps(4.0)
         .maxLinearAccelerationMps2(10.0)
-        .maxAngularVelocityDegPerSec(540.0)
+        .maxAngularVelocityRadPerSec(5.374)
         .maxAngularAccelerationDegPerSec2(720.0)
         .nominalVoltage(12.0)
         .endTranslationToleranceMeters(0.03)
@@ -75,7 +79,7 @@ public final class FullEcosystem2027Coordinator {
         .crossTrackPid(0.25, 0.0, 0.0)
         .withPathPlannerOverride(
             YaplConfigOverride.builder()
-                .scaleMaxLinearVelocity(0.80)
+                .scaleMaxLinearVelocity(0.90)
                 .maxLinearAccelerationMps2(3.5)
                 .translationPid(6.0, 0.0, 0.1)
                 .build())
@@ -84,7 +88,7 @@ public final class FullEcosystem2027Coordinator {
                 .maxLinearVelocityMps(3.8)
                 .crossTrackPid(0.35, 0.0, 0.0)
                 .build())
-        .withChoreoOverride(YaplConfigOverride.builder().robotMassKg(59.0).build())
+        .withChoreoOverride(YaplConfigOverride.builder().robotMassKg(68.5).build())
         .build();
   }
 
@@ -115,7 +119,6 @@ public final class FullEcosystem2027Coordinator {
 
     YaplConfigDriftChecker.DriftReport drift = setup.verifyDeployConfigs(deployDir);
 
-    // Exercise YAPL unified mechanism event registry + all 4 YaplPathEvent trigger types
     YaplEventRegistry<Runnable> registry =
         new YaplEventRegistry<Runnable>()
             .register("deployIntake", () -> () -> {})
@@ -149,13 +152,11 @@ public final class FullEcosystem2027Coordinator {
           });
     }
 
-    // Exercise YAECE CoprocessorHealthMonitor (healthy stream -> stale frame)
     CoprocessorLinkWatchdog watchdog = new CoprocessorLinkWatchdog(0.25, 0.20);
     CoprocessorHealthMonitor health = new CoprocessorHealthMonitor(watchdog, 0.15, 0.02);
     boolean healthyAtStart = health.evaluateFrame(1L, 10.00, 10.02).frameAccepted();
     boolean flaggedStale = !health.evaluateFrame(2L, 10.00, 10.50).frameAccepted();
 
-    // Exercise YACS MatchDegradationSimModel + YAPL AttcCbfSafetyFilter + all YAECE strategy
     Alpha8Wave2Coordinator.Wave2Summary wave2 = Alpha8Wave2Coordinator.runEndToEndVerification();
 
     return new EcosystemSummary(

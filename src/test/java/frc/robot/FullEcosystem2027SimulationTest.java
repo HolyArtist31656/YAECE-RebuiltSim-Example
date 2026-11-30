@@ -13,19 +13,19 @@ import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import yaece.season.AllianceSide;
 import yapl.core.config.YaplConfigDriftChecker;
 import yapl.core.config.YaplUniversalConfig;
 
 /**
- * End-to-end simulation and configuration parity tests exercising YAPL universal config (YAGSL
- * import + per-library overrides + 3-tool GUI verify/auto-fix + YaplPathEvent triggers), YACS
- * degradation simulation, YAECE strategy + CoprocessorHealthMonitor, and the full 160-second
- * RebuiltSimRunner match loop.
+ * End-to-end simulation and configuration parity tests exercising 6328 Darwin's universal config,
+ * full-field FUEL (~120 pieces), active Shoot-on-the-Move, fast game-playing opponents feeding live
+ * observed scores, dynamic YAPL alternate-path replanning, and the 160-second RebuiltSimRunner.
  */
 class FullEcosystem2027SimulationTest {
 
   @Test
-  void deployConfigsMatchUniversalConfigWithPerLibraryOverridesAndFullShowcasePasses()
+  void deployConfigsMatchDarwinUniversalConfigWithOverridesAndFullShowcasePasses()
       throws Exception {
     Path deployDir = Path.of("src", "main", "deploy");
     FullEcosystem2027Coordinator.EcosystemSummary summary =
@@ -33,11 +33,11 @@ class FullEcosystem2027SimulationTest {
 
     assertTrue(summary.yagslImportedFieldCount() >= 5);
     assertTrue(summary.configComplete());
-    assertTrue(summary.deployConfigsInSync(), "deploy/ GUI configs must match universal config");
+    assertTrue(summary.deployConfigsInSync(), "deploy/ GUI configs must match Darwin config");
     assertEquals(3.6, summary.pathPlannerEffectiveMaxVelMps(), 1e-6);
     assertEquals(3.8, summary.blineEffectiveMaxVelMps(), 1e-6);
-    assertEquals(59.0, summary.choreoEffectiveMassKg(), 1e-6);
-    assertEquals(4.5, summary.yaplEffectiveMaxVelMps(), 1e-6);
+    assertEquals(68.5, summary.choreoEffectiveMassKg(), 1e-6);
+    assertEquals(4.0, summary.yaplEffectiveMaxVelMps(), 1e-6);
     assertEquals(
         List.of("deployIntake", "aimTurret", "spinUpShooter", "fireFuel"),
         summary.firedPathEvents());
@@ -52,7 +52,6 @@ class FullEcosystem2027SimulationTest {
     Path realDeploy = Path.of("src", "main", "deploy");
     YaplUniversalConfig config = FullEcosystem2027Coordinator.buildUniversalConfig(realDeploy);
 
-    // Seed drifted PathPlanner, BLine (config.json + project.json), and Choreo files
     Path pp = tempDeploy.resolve("pathplanner").resolve("settings.json");
     Files.createDirectories(pp.getParent());
     Files.writeString(
@@ -87,6 +86,26 @@ class FullEcosystem2027SimulationTest {
     assertTrue(Files.readString(pp).contains("Rebuilt2027Autos"));
     assertTrue(Files.readString(blineProj).contains("CenterHubCycle"));
     assertTrue(Files.readString(chor).contains("variables"));
+  }
+
+  @Test
+  void darwinFullFieldMatchExercisesSotmAlternatePathReplansAndLiveObservedScores() {
+    RebuiltRobotContainer robot =
+        new RebuiltRobotContainer(AllianceSide.BLUE, AllianceSide.BLUE, false);
+    assertTrue(robot.getFieldSim().getFloorFuelCount() >= 90, "Full field FUEL must be spawned");
+    assertEquals(40, robot.getMechanism().getMaxCapacity());
+    assertEquals(8, robot.getMechanism().getHeldFuelCount());
+
+    for (int tick = 0; tick < 8000; tick++) {
+      robot.stepPeriodic(0.02);
+    }
+
+    assertTrue(robot.getTotalSelfScored() >= 25, "Darwin should score heavily across Auto+Teleop");
+    assertTrue(robot.getSotmShotsFired() > 0, "Darwin must fire actively while moving (SOTM)");
+    assertTrue(robot.getFieldSim().getOpponentScoredPoints() > 0, "Opponents must score points");
+    assertTrue(
+        robot.getYaece().getLedger().getEstimatedAllianceScore() > robot.getTotalSelfScored(),
+        "Observed alliance score must include live ally scoring");
   }
 
   @Test

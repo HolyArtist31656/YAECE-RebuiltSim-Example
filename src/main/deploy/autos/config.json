@@ -2,7 +2,7 @@
   "kinematic_constraints": {
     "default_max_velocity_meters_per_sec": 3.8,
     "default_max_acceleration_meters_per_sec2": 10.0,
-    "default_max_velocity_deg_per_sec": 540.0,
+    "default_max_velocity_deg_per_sec": 307.90751910330437,
     "default_max_acceleration_deg_per_sec2": 720.0,
     "default_end_translation_tolerance_meters": 0.03,
     "default_end_rotation_tolerance_deg": 2.0,

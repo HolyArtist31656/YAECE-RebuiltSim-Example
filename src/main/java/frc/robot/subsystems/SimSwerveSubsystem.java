@@ -12,17 +12,14 @@ import org.wpilib.math.geometry.Translation2d;
 import org.wpilib.math.geometry.Translation3d;
 
 /**
- * Lightweight kinematic swerve chassis model for desktop simulation of YAECE encounters.
- *
- * <p>Exposes {@link #driveToPose(Pose2d)} as a native WPILib 2027 Commands v3 coroutine and tracks
- * live field-frame chassis velocity for {@code ShootOnTheMoveSolver} and {@code
- * PolarAutoAlignController}.
+ * Kinematic swerve chassis model configured to 6328 Darwin's DriveConstants (4.2 m/s linear, 5.374
+ * rad/s angular) for desktop simulation of YAPL + YAECE encounters.
  */
 public final class SimSwerveSubsystem {
-  private static final double MAX_LINEAR_MPS = 4.6;
-  private static final double MAX_ANGULAR_RAD_PER_SEC = 7.0;
-  private static final double POSITION_TOLERANCE_M = 0.12;
-  private static final double HEADING_TOLERANCE_RAD = Math.toRadians(3.0);
+  public static final double DARWIN_MAX_LINEAR_MPS = 4.2;
+  public static final double DARWIN_MAX_ANGULAR_RAD_PER_SEC = 5.374;
+  private static final double POSITION_TOLERANCE_M = 0.18;
+  private static final double HEADING_TOLERANCE_RAD = Math.toRadians(4.0);
 
   private Pose2d pose;
   private Pose2d activeSetpoint;
@@ -80,7 +77,7 @@ public final class SimSwerveSubsystem {
     double nx = pose.getX();
     double ny = pose.getY();
     if (dist > 1e-4) {
-      double stepDist = Math.min(dist, MAX_LINEAR_MPS * dtSec);
+      double stepDist = Math.min(dist, DARWIN_MAX_LINEAR_MPS * dtSec);
       nx += (dx / dist) * stepDist;
       ny += (dy / dist) * stepDist;
     }
@@ -88,7 +85,7 @@ public final class SimSwerveSubsystem {
     double curHeading = pose.getRotation().getRadians();
     double targetHeading = activeSetpoint.getRotation().getRadians();
     double dTheta = wrapRadians(targetHeading - curHeading);
-    double maxTurn = MAX_ANGULAR_RAD_PER_SEC * dtSec;
+    double maxTurn = DARWIN_MAX_ANGULAR_RAD_PER_SEC * dtSec;
     double appliedTurn = Math.max(-maxTurn, Math.min(maxTurn, dTheta));
     double newHeading = curHeading + appliedTurn;
 
@@ -98,26 +95,25 @@ public final class SimSwerveSubsystem {
     this.pose = new Pose2d(new Translation2d(nx, ny), Rotation2d.fromRadians(newHeading));
   }
 
-  /**
-   * Steps the simulated chassis using field-frame velocities (e.g. from PolarAutoAlignController).
-   */
+  /** Steps the simulated chassis using field-frame velocities (e.g. from YAPL + CBF filter). */
   public void stepVelocity(double vxMps, double vyMps, double omegaRadSec, double dtSec) {
     if (dtSec <= 0.0) {
       return;
     }
     double speed = Math.hypot(vxMps, vyMps);
-    double scale = speed > MAX_LINEAR_MPS ? (MAX_LINEAR_MPS / speed) : 1.0;
+    double scale = speed > DARWIN_MAX_LINEAR_MPS ? (DARWIN_MAX_LINEAR_MPS / speed) : 1.0;
     double clampedVx = vxMps * scale;
     double clampedVy = vyMps * scale;
     double clampedOmega =
-        Math.max(-MAX_ANGULAR_RAD_PER_SEC, Math.min(MAX_ANGULAR_RAD_PER_SEC, omegaRadSec));
+        Math.max(
+            -DARWIN_MAX_ANGULAR_RAD_PER_SEC, Math.min(DARWIN_MAX_ANGULAR_RAD_PER_SEC, omegaRadSec));
 
     this.vxFieldMps = clampedVx;
     this.vyFieldMps = clampedVy;
     this.omegaRadPerSec = clampedOmega;
 
-    double nx = pose.getX() + clampedVx * dtSec;
-    double ny = pose.getY() + clampedVy * dtSec;
+    double nx = Math.max(0.45, Math.min(16.09, pose.getX() + clampedVx * dtSec));
+    double ny = Math.max(0.45, Math.min(7.76, pose.getY() + clampedVy * dtSec));
     double newHeading = pose.getRotation().getRadians() + clampedOmega * dtSec;
     this.pose = new Pose2d(new Translation2d(nx, ny), Rotation2d.fromRadians(newHeading));
   }

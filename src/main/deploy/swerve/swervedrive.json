@@ -1,7 +1,7 @@
 {
   "gyro": {
     "type": "pigeon2_can",
-    "id": 13,
+    "id": 30,
     "canbus": "0"
   },
   "gyroAxis": "yaw",

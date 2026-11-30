@@ -118,10 +118,10 @@ public final class FullEcosystem2027Coordinator {
     // Exercise YAPL unified mechanism event registry + all 4 YaplPathEvent trigger types
     YaplEventRegistry<Runnable> registry =
         new YaplEventRegistry<Runnable>()
-            .register("deployIntake", () -> {})
-            .register("spinUpShooter", () -> {})
-            .register("aimTurret", () -> {})
-            .register("fireFuel", () -> {});
+            .register("deployIntake", () -> () -> {})
+            .register("spinUpShooter", () -> () -> {})
+            .register("aimTurret", () -> () -> {})
+            .register("fireFuel", () -> () -> {});
     List<String> exportedNames = new ArrayList<>();
     registry.bindAllTo((name, cmd) -> exportedNames.add(name));
 

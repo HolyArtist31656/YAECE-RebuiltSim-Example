@@ -19,8 +19,8 @@ import yapl.core.config.YaplUniversalConfig;
 
 /**
  * End-to-end simulation and configuration parity tests exercising 6328 Darwin's universal config,
- * full-field FUEL (~120 pieces), active Shoot-on-the-Move, fast game-playing opponents feeding live
- * observed scores, dynamic YAPL alternate-path replanning, and the 160-second RebuiltSimRunner.
+ * conserved REBUILT FUEL flow (Neutral start, shuttling, Hub chute returns), 6-robot rigid-body
+ * separation, zero Hub penetrations, active Shoot-on-the-Move, and the 160-second RebuiltSimRunner.
  */
 class FullEcosystem2027SimulationTest {
 
@@ -89,17 +89,56 @@ class FullEcosystem2027SimulationTest {
   }
 
   @Test
-  void darwinFullFieldMatchExercisesSotmAlternatePathReplansAndLiveObservedScores() {
+  void darwinFullFieldMatchEnforcesPhysicalPresenceConservedFuelFlowAndLiveObservedScores() {
     RebuiltRobotContainer robot =
         new RebuiltRobotContainer(AllianceSide.BLUE, AllianceSide.BLUE, false);
-    assertTrue(robot.getFieldSim().getFloorFuelCount() >= 90, "Full field FUEL must be spawned");
+    assertTrue(robot.getFieldSim().getFloorFuelCount() >= 90, "Neutral Zone FUEL must be spawned");
     assertEquals(40, robot.getMechanism().getMaxCapacity());
     assertEquals(8, robot.getMechanism().getHeldFuelCount());
+    int initialTotalFuel =
+        robot.getFieldSim().getTotalConservedFuel(robot.getMechanism().getHeldFuelCount());
 
     for (int tick = 0; tick < 8000; tick++) {
       robot.stepPeriodic(0.02);
+      var p = robot.getSwerve().getPose2d();
+      double c = Math.abs(Math.cos(p.getRotation().getRadians()));
+      double s = Math.abs(Math.sin(p.getRotation().getRadians()));
+      double hx = 0.419 * c + 0.432 * s;
+      double hy = 0.419 * s + 0.432 * c;
+      assertTrue(
+          p.getX() - hx >= -1e-3
+              && p.getX() + hx <= 16.541
+              && p.getY() - hy >= -1e-3
+              && p.getY() + hy <= 8.211,
+          "Darwin's rotated 33x34 bumper corners must never poke through field walls");
     }
 
+    int finalTotalFuel =
+        robot.getFieldSim().getTotalConservedFuel(robot.getMechanism().getHeldFuelCount());
+    assertEquals(
+        initialTotalFuel,
+        finalTotalFuel,
+        "Total FUEL across floor, robots, Outpost reserves, and Hub chutes must be conserved");
+    assertEquals(
+        0,
+        robot.getFieldSim().getStaticObstaclePenetrationCount(),
+        "No robot may clip through either Hub, Tower, or Trench wall");
+    assertTrue(
+        robot.getFieldSim().getMinObservedRobotSpacingMeters() >= 0.85,
+        "All 6 robots must maintain physical bumper separation");
+    assertTrue(
+        robot.getFieldSim().getTotalFuelShuttled() > 0,
+        "Robots must shuttle Neutral Zone FUEL back to their Alliance Zone");
+    assertTrue(
+        robot.getFieldSim().getTotalHubReturnsReleased() > 0,
+        "Scored FUEL must re-enter the field through the Hub chute");
+    assertTrue(
+        robot.getFieldSim().getFuelBounceCount() > 0,
+        "Shuttled, Hub-returned, and Outpost FUEL must physically bounce on the field");
+    assertTrue(
+        robot.getFieldSim().getFuelBallCollisionCount() > 0
+            || robot.getFieldSim().getFuelRobotBumpCount() > 0,
+        "FUEL must physically bump and scatter off other FUEL and robot bumpers");
     assertTrue(robot.getTotalSelfScored() >= 25, "Darwin should score heavily across Auto+Teleop");
     assertTrue(robot.getSotmShotsFired() > 0, "Darwin must fire actively while moving (SOTM)");
     assertTrue(robot.getFieldSim().getOpponentScoredPoints() > 0, "Opponents must score points");

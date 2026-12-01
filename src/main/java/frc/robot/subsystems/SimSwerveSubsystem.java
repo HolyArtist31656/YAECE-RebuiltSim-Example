@@ -62,6 +62,56 @@ public final class SimSwerveSubsystem {
     this.activeSetpoint = target;
   }
 
+  /** Applies post-collision rigid-body position resolution with exact rotated-bumper wall clamp. */
+  public void setPosition(Translation2d resolvedPosition) {
+    setPosition(resolvedPosition, 0.0);
+  }
+
+  /** Applies post-collision position resolution clamping both bumper and extended intake inside walls. */
+  public void setPosition(Translation2d resolvedPosition, double frontIntakeExtensionM) {
+    double heading = pose.getRotation().getRadians();
+    Translation2d clamped =
+        clampInsideWallsForHeading(
+            resolvedPosition.getX(), resolvedPosition.getY(), heading, frontIntakeExtensionM);
+    this.pose = new Pose2d(clamped, pose.getRotation());
+  }
+
+  /** Clamps Darwin's 33"x34" bumper + optional front intake extension strictly inside [0,16.54]x[0,8.21]. */
+  public static Translation2d clampInsideWallsForHeading(double x, double y, double headingRad) {
+    return clampInsideWallsForHeading(x, y, headingRad, 0.0);
+  }
+
+  public static Translation2d clampInsideWallsForHeading(
+      double x, double y, double headingRad, double frontIntakeExtensionM) {
+    double cos = Math.cos(headingRad);
+    double sin = Math.sin(headingRad);
+    double frontX = 0.420 + Math.max(0.0, frontIntakeExtensionM);
+    double rearX = -0.420;
+    double halfY = 0.432;
+    double[][] corners = {
+      {frontX, halfY},
+      {frontX, -halfY},
+      {rearX, halfY},
+      {rearX, -halfY}
+    };
+    double minDx = Double.POSITIVE_INFINITY;
+    double maxDx = Double.NEGATIVE_INFINITY;
+    double minDy = Double.POSITIVE_INFINITY;
+    double maxDy = Double.NEGATIVE_INFINITY;
+    for (double[] pt : corners) {
+      double wx = pt[0] * cos - pt[1] * sin;
+      double wy = pt[0] * sin + pt[1] * cos;
+      minDx = Math.min(minDx, wx);
+      maxDx = Math.max(maxDx, wx);
+      minDy = Math.min(minDy, wy);
+      maxDy = Math.max(maxDy, wy);
+    }
+    double pad = 0.015;
+    double cx = Math.max(-minDx + pad, Math.min(16.54 - maxDx - pad, x));
+    double cy = Math.max(-minDy + pad, Math.min(8.21 - maxDy - pad, y));
+    return new Translation2d(cx, cy);
+  }
+
   /** Steps the simulated chassis toward {@link #activeSetpoint} by {@code dtSec}. */
   public void step(double dtSec) {
     if (activeSetpoint == null || dtSec <= 0.0) {
@@ -108,14 +158,27 @@ public final class SimSwerveSubsystem {
         Math.max(
             -DARWIN_MAX_ANGULAR_RAD_PER_SEC, Math.min(DARWIN_MAX_ANGULAR_RAD_PER_SEC, omegaRadSec));
 
-    this.vxFieldMps = clampedVx;
-    this.vyFieldMps = clampedVy;
+    double maxDeltaV = 10.0 * dtSec;
+    double dvx = clampedVx - this.vxFieldMps;
+    double dvy = clampedVy - this.vyFieldMps;
+    double dvMag = Math.hypot(dvx, dvy);
+    if (dvMag > maxDeltaV && dvMag > 1e-6) {
+      double s = maxDeltaV / dvMag;
+      this.vxFieldMps += dvx * s;
+      this.vyFieldMps += dvy * s;
+    } else {
+      this.vxFieldMps = clampedVx;
+      this.vyFieldMps = clampedVy;
+    }
     this.omegaRadPerSec = clampedOmega;
 
-    double nx = Math.max(0.45, Math.min(16.09, pose.getX() + clampedVx * dtSec));
-    double ny = Math.max(0.45, Math.min(7.76, pose.getY() + clampedVy * dtSec));
     double newHeading = pose.getRotation().getRadians() + clampedOmega * dtSec;
-    this.pose = new Pose2d(new Translation2d(nx, ny), Rotation2d.fromRadians(newHeading));
+    Translation2d clamped =
+        clampInsideWallsForHeading(
+            pose.getX() + this.vxFieldMps * dtSec,
+            pose.getY() + this.vyFieldMps * dtSec,
+            newHeading);
+    this.pose = new Pose2d(clamped, Rotation2d.fromRadians(newHeading));
   }
 
   public boolean isAtPose(Pose2d target) {

@@ -1,0 +1,15 @@
+{
+  "gyro": {
+    "type": "pigeon2_can",
+    "id": 30,
+    "canbus": "0"
+  },
+  "gyroAxis": "yaw",
+  "gyroInvert": false,
+  "modules": [
+    "frontleft.json",
+    "frontright.json",
+    "backleft.json",
+    "backright.json"
+  ]
+}

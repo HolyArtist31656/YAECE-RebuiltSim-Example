@@ -109,7 +109,7 @@ public final class YacSim3dVisualizer implements AutoCloseable {
         FieldObstacle3d.loadFieldManifest(assetsDir.resolve("yacsim-field.json"));
     this.scoringTargetCenter = findScoringTargetCenter(obstacles);
     this.ballisticsSim =
-        new ProjectilePhysicsSim().withMaxActiveProjectiles(128).addObstacles(obstacles);
+        new ProjectilePhysicsSim().withMaxActiveProjectiles(512).addObstacles(obstacles);
     this.arcPublisher = enableNetworkTables ? new TrajectoryArcPublisher("YACSim", false) : null;
 
     CadRobotConfig cfg;

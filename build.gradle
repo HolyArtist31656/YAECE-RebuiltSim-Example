@@ -66,6 +66,15 @@ dependencies {
 
 wpi.java.configureTestTasks(test)
 
+tasks.named('run', JavaExec).configure {
+  dependsOn tasks.named('extractReleaseNative')
+  doFirst {
+    def jniDir = layout.buildDirectory.dir('jni/release').get().asFile.absolutePath
+    jvmArgs "-Djava.library.path=${jniDir}"
+    environment 'PATH', "${jniDir}${File.pathSeparator}${System.getenv('PATH')}"
+  }
+}
+
 tasks.withType(Test).configureEach {
   useJUnitPlatform()
   maxHeapSize = '512m'

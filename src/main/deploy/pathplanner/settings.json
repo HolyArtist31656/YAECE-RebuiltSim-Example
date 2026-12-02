@@ -1,0 +1,39 @@
+{
+  "holonomicMode": true,
+  "robotWidth": 0.8635999999999999,
+  "robotLength": 0.8382,
+  "bumperOffsetX": 0.0,
+  "bumperOffsetY": 0.0,
+  "robotMass": 68.0388555,
+  "robotMOI": 6.0,
+  "driveWheelRadius": 0.050552769862,
+  "driveGearing": 7.03125,
+  "maxDriveSpeed": 4.2,
+  "wheelCOF": 1.5,
+  "driveMotorType": "krakenX60FOC",
+  "driveCurrentLimit": 60.0,
+  "flModuleX": 0.269875,
+  "flModuleY": 0.28257499999999997,
+  "frModuleX": 0.269875,
+  "frModuleY": -0.28257499999999997,
+  "blModuleX": -0.269875,
+  "blModuleY": 0.28257499999999997,
+  "brModuleX": -0.269875,
+  "brModuleY": -0.28257499999999997,
+  "defaultMaxVel": 3.6,
+  "defaultMaxAccel": 3.5,
+  "defaultMaxAngVel": 307.90751910330437,
+  "defaultMaxAngAccel": 720.0,
+  "defaultNominalVoltage": 12.0,
+  "pathFolders": [
+    "Rebuilt2027Autos"
+  ],
+  "autoFolders": [
+    "CompetitionAutos"
+  ],
+  "robotFeatures": [
+    "turret",
+    "hood",
+    "intake"
+  ]
+}

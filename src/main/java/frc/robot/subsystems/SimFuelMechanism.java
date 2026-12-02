@@ -7,9 +7,16 @@ import org.wpilib.command3.Command;
 import yaece.tactics.RobotInventoryState;
 
 /**
- * Simulated 2026 REBUILT FUEL intake, hopper (12-piece cap), shooter, and defensive stow mechanism.
+ * Simulated 2026 REBUILT Darwin-class FUEL intake, high-capacity hopper, rapid-fire shooter, and
+ * defensive stow mechanism.
  */
 public final class SimFuelMechanism {
+  /** Default Darwin-class high-capacity hopper size (40 FUEL). */
+  public static final int DARWIN_HOPPER_CAPACITY = 40;
+
+  /** Default Autonomous preloaded FUEL count (8 FUEL). */
+  public static final int DARWIN_AUTO_PRELOAD = 8;
+
   private final int maxCapacity;
   private int heldFuelCount;
   private boolean stowed;
@@ -20,6 +27,10 @@ public final class SimFuelMechanism {
     this.heldFuelCount = Math.min(maxCapacity, Math.max(0, initialFuelCount));
     this.stowed = false;
     this.scoreCooldownSec = 0.0;
+  }
+
+  public int getMaxCapacity() {
+    return maxCapacity;
   }
 
   public int getHeldFuelCount() {
@@ -57,7 +68,7 @@ public final class SimFuelMechanism {
       return false;
     }
     heldFuelCount--;
-    scoreCooldownSec = 0.25; // 4 FUEL/sec burst fire rate
+    scoreCooldownSec = 0.165; // ~6 FUEL/sec Darwin-class burst fire rate
     return true;
   }
 

@@ -244,7 +244,9 @@ public final class RebuiltRobotContainer {
     this.shuttleConfig = ShuttleStrategyConfig.defaults();
     this.cycleArbiter =
         new TacticalCycleArbiter(
-            TacticalCycleConfig.defaults(), shuttleConfig, TargetLockConfig.defaults());
+            TacticalCycleConfig.defaults(),
+            shuttleConfig,
+            TargetLockConfig.defaults().toBuilder().tightCornerExclusionMeters(0.32).build());
     this.mechanismSafety = MechanismSafetyConfig.defaults();
     this.robotBoundary = RobotBoundaryConfig.defaults();
   }
@@ -488,6 +490,7 @@ public final class RebuiltRobotContainer {
     Translation2d headingTarget =
         (currentCycleIntent == EncounterIntent.GATHER
                 && lockedFuelTarget != null
+                && egoPos.getDistance(lockedFuelTarget) >= 0.45
                 && egoPos.getDistance(lockedFuelTarget) <= 2.2)
             ? lockedFuelTarget
             : activeTarget;
@@ -560,6 +563,13 @@ public final class RebuiltRobotContainer {
             swerve.getVxFieldMps(),
             swerve.getVyFieldMps(),
             dtSec);
+    if (simTimeSec <= 20.0) {
+      double autoX =
+          ourAlliance == AllianceSide.BLUE
+              ? Math.min(7.82, resolvedEgo.getX())
+              : Math.max(8.72, resolvedEgo.getX());
+      resolvedEgo = new Translation2d(autoX, resolvedEgo.getY());
+    }
     if (currentCycleIntent == EncounterIntent.DEFEND_INTERCEPT && simTimeSec >= 125.0) {
       double g420X =
           ourAlliance == AllianceSide.BLUE
@@ -758,7 +768,11 @@ public final class RebuiltRobotContainer {
         } else {
           currentCycleIntent = EncounterIntent.GATHER;
           return approachFuelWithFrontRoller(
-              acquireOrHoldFuelTarget(egoPos, 5.2, 10.2, new Translation2d(7.4, 5.4)));
+              acquireOrHoldFuelTarget(
+                  egoPos,
+                  isBlue ? 5.2 : 8.74,
+                  isBlue ? 7.80 : 11.3,
+                  isBlue ? new Translation2d(7.2, 5.4) : new Translation2d(9.3, 5.4)));
         }
       }
       if (autoPass == 2) {
@@ -777,7 +791,11 @@ public final class RebuiltRobotContainer {
         } else {
           currentCycleIntent = EncounterIntent.GATHER;
           return approachFuelWithFrontRoller(
-              acquireOrHoldFuelTarget(egoPos, 5.2, 10.2, new Translation2d(7.6, 2.7)));
+              acquireOrHoldFuelTarget(
+                  egoPos,
+                  isBlue ? 5.2 : 8.74,
+                  isBlue ? 7.80 : 11.3,
+                  isBlue ? new Translation2d(7.2, 2.7) : new Translation2d(9.3, 2.7)));
         }
       }
       currentCycleIntent = EncounterIntent.SCORE;

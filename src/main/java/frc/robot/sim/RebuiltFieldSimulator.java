@@ -99,7 +99,12 @@ public final class RebuiltFieldSimulator {
   private final List<ObstacleRect> staticObstacles = new ArrayList<>();
   private final List<SimAgent> agents = new ArrayList<>();
   private final ArenaGamePiecePhysicsConfig arenaConfig = ArenaGamePiecePhysicsConfig.defaults();
-  private final IntakeFootprintConfig frontRollerFootprint = IntakeFootprintConfig.defaults();
+  private final IntakeFootprintConfig frontRollerFootprint =
+      IntakeFootprintConfig.builder()
+          .minLocalXMeters(0.08)
+          .maxLocalXMeters(0.92)
+          .halfWidthYMeters(0.46)
+          .build();
   private final IntakeFootprintConfig npcPickupFootprint =
       IntakeFootprintConfig.builder()
           .minLocalXMeters(0.0)
@@ -543,7 +548,8 @@ public final class RebuiltFieldSimulator {
       Translation2d goal;
 
       if (agent.defender) {
-        double clampX = Math.max(5.8, Math.min(10.8, egoPos.getX() + 1.1));
+        double minDefX = simTimeSec <= 20.0 ? 8.75 : 5.8;
+        double clampX = Math.max(minDefX, Math.min(10.8, egoPos.getX() + 1.1));
         double clampY = Math.max(1.1, Math.min(7.1, egoPos.getY()));
         goal = resolveStaticCollisions(new Translation2d(clampX, clampY), ROBOT_RADIUS_M + 0.08);
       } else if (myHubActive && agent.heldFuel >= Math.max(4, agent.capacity / 2)) {
@@ -562,7 +568,9 @@ public final class RebuiltFieldSimulator {
                   : findNearestFuelInXRange(agent.pos, 12.4, 15.9);
         }
         if (targetFuel == null) {
-          targetFuel = findNearestFuelInXRange(agent.pos, 5.2, 11.3);
+          double nMinX = (simTimeSec <= 20.0 && !isBlue) ? 8.74 : 5.2;
+          double nMaxX = (simTimeSec <= 20.0 && isBlue) ? 7.80 : 11.3;
+          targetFuel = findNearestFuelInXRange(agent.pos, nMinX, nMaxX);
         }
         if (targetFuel == null) {
           targetFuel = findNearestFuel(agent.pos);
@@ -588,7 +596,12 @@ public final class RebuiltFieldSimulator {
         Translation2d next =
             new Translation2d(
                 agent.pos.getX() + agent.vx * dtSec, agent.pos.getY() + agent.vy * dtSec);
-        agent.pos = resolveStaticCollisions(next, ROBOT_RADIUS_M);
+        Translation2d bounded = next;
+        if (simTimeSec <= 20.0) {
+          double ax = isBlue ? Math.min(7.82, bounded.getX()) : Math.max(8.72, bounded.getX());
+          bounded = new Translation2d(ax, bounded.getY());
+        }
+        agent.pos = resolveStaticCollisions(bounded, ROBOT_RADIUS_M);
       } else {
         agent.vx = 0.0;
         agent.vy = 0.0;
@@ -730,7 +743,7 @@ public final class RebuiltFieldSimulator {
   public static boolean isUnreachablePocket(double x, double y) {
     boolean behindBlueTower = x < 1.35 && y > 2.85 && y < 5.25;
     boolean behindRedTower = x > 15.19 && y > 2.85 && y < 5.25;
-    boolean tightCorner = (x < 0.18 || x > 16.36) && (y < 0.18 || y > 8.03);
+    boolean tightCorner = (x < 0.32 || x > 16.22) && (y < 0.32 || y > 7.89);
     return behindBlueTower || behindRedTower || tightCorner;
   }
 

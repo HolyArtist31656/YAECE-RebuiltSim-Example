@@ -387,7 +387,7 @@ public final class RebuiltRobotContainer {
         bypassLockUntilSec = simTimeSec + BYPASS_COMMIT_SEC;
         double escX =
             egoPos.getX() > 5.0 ? 8.27 : (ourAlliance == AllianceSide.BLUE ? 2.65 : 13.89);
-        double escY = egoPos.getY() >= 4.03 ? 5.60 : 2.60;
+        double escY = egoPos.getY() >= 4.03 ? 2.40 : 5.80;
         escapeTarget = new Translation2d(escX, escY);
         escapeUntilSec = simTimeSec + dynamicAvoidanceConfig.escapeDurationSec();
         lockedFuelTarget = null;

@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.Objects;
 import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Rotation2d;
-import yaece.perception.CoprocessorHealthMonitor;
+import yaece.bridges.CoprocessorHealthMonitor;
 import yapl.core.FieldCoordinateSystem;
 import yapl.core.config.YaplUniversalConfig;
 import yapl.core.events.YaplEventRegistry;

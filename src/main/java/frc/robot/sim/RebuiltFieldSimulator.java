@@ -254,9 +254,10 @@ public final class RebuiltFieldSimulator {
   }
 
   public List<Translation2d> getFloorFuelPositions() {
-    List<Translation2d> out = new ArrayList<>(floorFuel.size());
-    for (FuelBody b : floorFuel) {
-      out.add(new Translation2d(b.x, b.y));
+    Pose3d[] poses = arenaPhysics.getPiecePoses();
+    List<Translation2d> out = new ArrayList<>(poses.length);
+    for (Pose3d p : poses) {
+      out.add(p.getTranslation().toTranslation2d());
     }
     return out;
   }

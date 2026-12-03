@@ -253,6 +253,14 @@ public final class RebuiltFieldSimulator {
     return frontRollerFootprint;
   }
 
+  public List<Translation2d> getFloorFuelPositions() {
+    List<Translation2d> out = new ArrayList<>(floorFuel.size());
+    for (FuelBody b : floorFuel) {
+      out.add(new Translation2d(b.x, b.y));
+    }
+    return out;
+  }
+
   public int getFloorFuelCount() {
     return arenaPhysics.getActivePieceCount();
   }

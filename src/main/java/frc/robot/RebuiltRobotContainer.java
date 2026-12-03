@@ -49,9 +49,11 @@ import yaece.tactics.HazardAutoTuck;
 import yaece.tactics.PolarAutoAlignController;
 import yaece.tactics.RobotKinematicsSpec;
 import yaece.tactics.ShootOnTheMoveSolver;
+import yaece.tactics.ShuttleStrategyConfig;
 import yaece.tactics.TacticalCycleArbiter;
 import yaece.tactics.TacticalCycleConfig;
 import yaece.tactics.TacticalRecommendation;
+import yaece.tactics.TargetLockConfig;
 import yaece.tactics.YaeceDiagnostic;
 import yaece.tactics.YaeceEngine;
 import yaece.tactics.ZoneConstraintEnforcer;
@@ -204,8 +206,8 @@ public final class RebuiltRobotContainer {
     this.cycleArbiter =
         new TacticalCycleArbiter(
             TacticalCycleConfig.defaults(),
-            yaece.tactics.ShuttleStrategyConfig.defaults(),
-            yaece.tactics.TargetLockConfig.defaults(),
+            ShuttleStrategyConfig.defaults(),
+            TargetLockConfig.defaults(),
             ClumpSelectionConfig.defaults());
     this.headingController = new EncounterHeadingController(EncounterHeadingConfig.defaults());
     this.polarAlign = new PolarAutoAlignController();
@@ -246,7 +248,7 @@ public final class RebuiltRobotContainer {
   }
 
   public Command createAutonomousEncounterCommand(BooleanSupplier driverOverride) {
-    return YaeceCommandFactory.createEncounterLoopCommand(yaece, hooks, driverOverride);
+    return YaeceCommandFactory.runAutonomousEncounter(yaece, hooks, driverOverride);
   }
 
   public Command togglePlayModeCommand() {
@@ -269,9 +271,13 @@ public final class RebuiltRobotContainer {
 
     RebuiltShiftSchedule.ShiftState shift = shiftSchedule.evaluate(simTimeSec);
     boolean blueHubActive =
-        ourAlliance == AllianceSide.BLUE ? shift.ourHubActive() : shift.opponentHubActive();
+        ourAlliance == AllianceSide.BLUE ? shift.ourHubActive() : !shift.ourHubActive();
     boolean redHubActive =
-        ourAlliance == AllianceSide.RED ? shift.ourHubActive() : shift.opponentHubActive();
+        ourAlliance == AllianceSide.RED ? shift.ourHubActive() : !shift.ourHubActive();
+    if (simTimeSec <= 25.0 || simTimeSec >= 130.0) {
+      blueHubActive = true;
+      redHubActive = true;
+    }
 
     fieldSim.stepAgents(
         dtSec, simTimeSec, swerve.getPose2d().getTranslation(), blueHubActive, redHubActive);
@@ -288,7 +294,7 @@ public final class RebuiltRobotContainer {
     var inventory = mechanism.toInventoryState();
     TacticalRecommendation rec =
         yaece.updateAndEvaluate(
-            simTimeSec, shift.period(), shift.matchTimeRemainingSec(), inventory);
+            simTimeSec, inventory, shift.period(), shift.matchTimeRemainingSec());
     bindScoutingTracksOnce();
 
     Pose2d egoPose = swerve.getPose2d();
@@ -302,12 +308,15 @@ public final class RebuiltRobotContainer {
     int capacity = mechanism.getMaxCapacity();
     EncounterIntent cycleIntent =
         cycleArbiter.evaluateCycleIntent(
-            held, capacity, shift.ourHubActive(), shift.secondsRemainingInWindow(), inAuto, false);
+            shift.ourHubActive(),
+            shift.secondsRemainingInWindow(),
+            shift.matchTimeRemainingSec(),
+            held,
+            capacity);
 
     double minGatherX = inAuto && ourAlliance == AllianceSide.RED ? MIDLINE_X_M + 0.5 : 0.4;
     double maxGatherX = inAuto && ourAlliance == AllianceSide.BLUE ? MIDLINE_X_M - 0.5 : 16.1;
-    List<Translation2d> floorFuel =
-        pieces.stream().map(p -> p.pose().getTranslation().toTranslation2d()).toList();
+    List<Translation2d> floorFuel = fieldSim.getFloorFuelPositions();
     Optional<Translation2d> lockedFuel =
         cycleArbiter.selectOptimalClumpTarget(
             egoPos,
@@ -375,7 +384,15 @@ public final class RebuiltRobotContainer {
     latestSotm = headingCmd.sotmSolution();
 
     latestHazardAutoTuck =
-        HazardAutoTuck.shouldTuck(season, egoPose, swerve.getVxFieldMps(), swerve.getVyFieldMps());
+        HazardAutoTuck.shouldAutoStow(
+            egoPos,
+            swerve.getVxFieldMps(),
+            swerve.getVyFieldMps(),
+            season,
+            ourAlliance,
+            shift.period(),
+            shift.matchTimeRemainingSec(),
+            1.1);
     if (rec.stowMechanisms() || latestHazardAutoTuck) {
       mechanism.stow();
     } else {

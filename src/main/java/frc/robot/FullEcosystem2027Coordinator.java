@@ -11,6 +11,7 @@ import java.util.Objects;
 import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Rotation2d;
 import yaece.bridges.CoprocessorHealthMonitor;
+import yaece.bridges.CoprocessorLinkWatchdog;
 import yapl.core.FieldCoordinateSystem;
 import yapl.core.config.YaplUniversalConfig;
 import yapl.core.events.YaplEventRegistry;
@@ -94,10 +95,10 @@ public final class FullEcosystem2027Coordinator {
 
     YaplEventRegistry<Runnable> registry =
         new YaplEventRegistry<Runnable>()
-            .register("deployIntake", () -> {})
-            .register("spinUpShooter", () -> {})
-            .register("aimTurret", () -> {})
-            .register("fireFuel", () -> {});
+            .register("deployIntake", () -> () -> {})
+            .register("spinUpShooter", () -> () -> {})
+            .register("aimTurret", () -> () -> {})
+            .register("fireFuel", () -> () -> {});
     List<String> exportedNames = new ArrayList<>();
     registry.bindAllTo((name, cmd) -> exportedNames.add(name));
 
@@ -125,10 +126,11 @@ public final class FullEcosystem2027Coordinator {
           });
     }
 
-    CoprocessorHealthMonitor health = new CoprocessorHealthMonitor(0.25, 0.15);
-    health.recordHeartbeat(1L, 10.00, 10.01);
-    boolean healthyAtStart = health.evaluate(10.05).healthy();
-    boolean flaggedStale = !health.evaluate(10.50).healthy();
+    CoprocessorLinkWatchdog watchdog = new CoprocessorLinkWatchdog(0.25, 0.20);
+    CoprocessorHealthMonitor health = new CoprocessorHealthMonitor(watchdog, 0.15, 0.02);
+    boolean healthyAtStart = health.evaluateFrame(1L, 10.00, 10.01).frameAccepted();
+    boolean flaggedStale =
+        health.pollWithoutFrame(10.50).linkState() != CoprocessorLinkWatchdog.LinkState.HEALTHY;
 
     Alpha8Wave2Coordinator.Wave2Summary wave2 = Alpha8Wave2Coordinator.runEndToEndVerification();
 

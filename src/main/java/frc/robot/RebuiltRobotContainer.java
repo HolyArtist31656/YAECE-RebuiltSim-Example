@@ -46,6 +46,7 @@ import yaece.tactics.EncounterHeadingConfig;
 import yaece.tactics.EncounterHeadingController;
 import yaece.tactics.EncounterIntent;
 import yaece.tactics.HazardAutoTuck;
+import yaece.tactics.MechanismSafetyConfig;
 import yaece.tactics.PolarAutoAlignController;
 import yaece.tactics.RobotKinematicsSpec;
 import yaece.tactics.ShootOnTheMoveSolver;
@@ -62,6 +63,7 @@ import yapl.core.nav.DynamicAvoidanceConfig;
 import yapl.core.nav.DynamicPathFollower;
 import yapl.core.nav.DynamicPathFollowerConfig;
 import yapl.core.nav.NavGrid;
+import yapl.core.safety.AttcCbfSafetyFilter;
 
 /**
  * Slimmed-down WPILib 2027 team template modeled on 6328 Darwin, delegating pathfinding, obstacle
@@ -121,6 +123,10 @@ public final class RebuiltRobotContainer {
   private final RebuiltShiftSchedule shiftSchedule;
   private final YaeceExecutionHooks hooks;
   private final YaeceDiagnostic.DiagnosticReport diagnosticReport;
+  private final DynamicAvoidanceConfig dynamicAvoidanceConfig;
+  private final ShuttleStrategyConfig shuttleStrategyConfig;
+  private final MechanismSafetyConfig mechanismSafetyConfig;
+  private final AttcCbfSafetyFilter attcCbfFilter;
   private final DynamicPathFollower pathFollower;
   private final TacticalCycleArbiter cycleArbiter;
   private final EncounterHeadingController headingController;
@@ -196,17 +202,22 @@ public final class RebuiltRobotContainer {
     this.diagnosticReport = YaeceDiagnostic.generateReport(season, yaece, hooks);
 
     NavGrid navGrid = buildStaticNavGrid(season);
+    this.dynamicAvoidanceConfig = DynamicAvoidanceConfig.defaults();
+    this.shuttleStrategyConfig = ShuttleStrategyConfig.defaults();
+    this.mechanismSafetyConfig = MechanismSafetyConfig.defaults();
+    this.attcCbfFilter =
+        AttcCbfSafetyFilter.softYieldDefaults(SimSwerveSubsystem.DARWIN_MAX_LINEAR_MPS);
     this.pathFollower =
         new DynamicPathFollower(
             navGrid,
-            DynamicAvoidanceConfig.defaults(),
+            dynamicAvoidanceConfig,
             DynamicPathFollowerConfig.builder()
                 .maxLinearSpeedMps(SimSwerveSubsystem.DARWIN_MAX_LINEAR_MPS)
                 .build());
     this.cycleArbiter =
         new TacticalCycleArbiter(
             TacticalCycleConfig.defaults(),
-            ShuttleStrategyConfig.defaults(),
+            shuttleStrategyConfig,
             TargetLockConfig.defaults(),
             ClumpSelectionConfig.defaults());
     this.headingController = new EncounterHeadingController(EncounterHeadingConfig.defaults());
@@ -647,5 +658,25 @@ public final class RebuiltRobotContainer {
 
   public SeasonConfig getSeason() {
     return season;
+  }
+
+  public TacticalCycleArbiter getCycleArbiter() {
+    return cycleArbiter;
+  }
+
+  public ShuttleStrategyConfig getShuttleStrategyConfig() {
+    return shuttleStrategyConfig;
+  }
+
+  public MechanismSafetyConfig getMechanismSafetyConfig() {
+    return mechanismSafetyConfig;
+  }
+
+  public DynamicAvoidanceConfig getDynamicAvoidanceConfig() {
+    return dynamicAvoidanceConfig;
+  }
+
+  public AttcCbfSafetyFilter getAttcCbfFilter() {
+    return attcCbfFilter;
   }
 }

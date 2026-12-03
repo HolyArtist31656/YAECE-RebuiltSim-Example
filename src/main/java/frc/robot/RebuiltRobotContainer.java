@@ -484,12 +484,7 @@ public final class RebuiltRobotContainer {
         ourAlliance == AllianceSide.BLUE ? egoPos.getX() <= 4.0 : egoPos.getX() >= 12.54;
     boolean lowWindow =
         shift.secondsRemainingInWindow() <= 4.5 || shift.matchTimeRemainingSec() <= 4.5;
-    boolean activelySweepingNearbyFuel =
-        currentCycleIntent == EncounterIntent.GATHER
-            && lockedFuelTarget != null
-            && egoPos.getDistance(lockedFuelTarget) <= 2.5
-            && mechanism.getHeldFuelCount() < 6
-            && !lowWindow;
+    boolean activelySweepingNearbyFuel = currentCycleIntent == EncounterIntent.GATHER && !lowWindow;
     boolean canShootOnTheMove =
         !rec.stowMechanisms()
             && rec.intent() != EncounterIntent.DEFEND_INTERCEPT
@@ -506,10 +501,16 @@ public final class RebuiltRobotContainer {
     double dx = activeTarget.getX() - egoPos.getX();
     double dy = activeTarget.getY() - egoPos.getY();
     double distToWp = Math.hypot(dx, dy);
-    double desiredSpeed =
-        distToWp > 0.10
-            ? Math.min(SimSwerveSubsystem.DARWIN_MAX_LINEAR_MPS, Math.max(1.8, distToWp * 3.8))
-            : 0.0;
+    boolean atFinalWaypoint = activeWaypointIdx >= latestPathWaypoints.size() - 1;
+    double desiredSpeed;
+    if (currentCycleIntent == EncounterIntent.HOLD_STAGE || (atFinalWaypoint && distToWp < 0.65)) {
+      desiredSpeed = distToWp > 0.16 ? Math.min(3.0, distToWp * 2.8) : 0.0;
+    } else {
+      desiredSpeed =
+          distToWp > 0.10
+              ? Math.min(SimSwerveSubsystem.DARWIN_MAX_LINEAR_MPS, Math.max(1.8, distToWp * 3.8))
+              : 0.0;
+    }
     double vxCmd = distToWp > 1e-4 ? (dx / distToWp) * desiredSpeed : 0.0;
     double vyCmd = distToWp > 1e-4 ? (dy / distToWp) * desiredSpeed : 0.0;
 

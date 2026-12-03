@@ -45,14 +45,10 @@ public final class RebuiltFieldSimulator {
 
   private static final double PICKUP_RADIUS_M = 0.85;
   private static final double MAX_INTAKE_Z_M = IntakeFootprintConfig.DEFAULT_MAX_INTAKE_Z_METERS;
-  private static final double OUTPOST_DROP_INTERVAL_SEC = 1.6;
-  private static final int INITIAL_OUTPOST_RESERVE_PER_SIDE = 24;
   private static final double OBSTACLE_MAX_Z_M = 1.85;
 
   private static final Translation2d BLUE_HUB = new Translation2d(4.62, 4.03);
   private static final Translation2d RED_HUB = new Translation2d(11.92, 4.03);
-  private static final Translation2d BLUE_OUTPOST = new Translation2d(1.05, 1.45);
-  private static final Translation2d RED_OUTPOST = new Translation2d(15.49, 6.76);
 
   private record ObstacleRect(double minX, double minY, double maxX, double maxY) {
     boolean contains(Translation2d pt, double pad) {
@@ -116,10 +112,6 @@ public final class RebuiltFieldSimulator {
   private final RobotBoundaryConfig robotBoundary = RobotBoundaryConfig.defaults();
 
   private GamePieceArenaPhysicsSim arenaPhysics;
-  private int blueOutpostReserve = INITIAL_OUTPOST_RESERVE_PER_SIDE;
-  private int redOutpostReserve = INITIAL_OUTPOST_RESERVE_PER_SIDE;
-  private double lastBlueOutpostDropSec = -10.0;
-  private double lastRedOutpostDropSec = -10.0;
 
   private int allyScoredPoints = 0;
   private int opponentScoredPoints = 0;
@@ -204,10 +196,6 @@ public final class RebuiltFieldSimulator {
           new GamePieceArenaPhysicsSim.ObstacleRect(
               r.minX(), r.minY(), r.maxX(), r.maxY(), OBSTACLE_MAX_Z_M));
     }
-    blueOutpostReserve = INITIAL_OUTPOST_RESERVE_PER_SIDE;
-    redOutpostReserve = INITIAL_OUTPOST_RESERVE_PER_SIDE;
-    lastBlueOutpostDropSec = -10.0;
-    lastRedOutpostDropSec = -10.0;
 
     // 120 FUEL organized cleanly in the Neutral Zone center pool
     int cols = 10;
@@ -304,8 +292,6 @@ public final class RebuiltFieldSimulator {
     return arenaPhysics.getActivePieceCount()
         + egoHeldFuel
         + agentHeld
-        + blueOutpostReserve
-        + redOutpostReserve
         + arenaPhysics.getQueuedChuteCount();
   }
 
@@ -538,7 +524,6 @@ public final class RebuiltFieldSimulator {
       boolean blueHubActive,
       boolean redHubActive) {
     arenaPhysics.releaseReadyChuteReturns(simTimeSec);
-    stepHumanPlayerOutposts(simTimeSec);
 
     for (SimAgent agent : agents) {
       agent.actionCooldownSec = Math.max(0.0, agent.actionCooldownSec - dtSec);
@@ -635,27 +620,6 @@ public final class RebuiltFieldSimulator {
         agent.actionCooldownSec = 0.30;
         shuttleFuelToAllianceZone(agent.pos, isBlue, 1);
       }
-    }
-  }
-
-  private void stepHumanPlayerOutposts(double simTimeSec) {
-    if (blueOutpostReserve > 0
-        && (simTimeSec - lastBlueOutpostDropSec) >= OUTPOST_DROP_INTERVAL_SEC
-        && countFuelNear(BLUE_OUTPOST, 1.5) < 4) {
-      blueOutpostReserve--;
-      lastBlueOutpostDropSec = simTimeSec;
-      scatterCounter++;
-      double vy = ((scatterCounter % 5) - 2) * 0.22;
-      arenaPhysics.spawnPiece(0.65, 1.45, 0.88, 1.65, vy, -0.25);
-    }
-    if (redOutpostReserve > 0
-        && (simTimeSec - lastRedOutpostDropSec) >= OUTPOST_DROP_INTERVAL_SEC
-        && countFuelNear(RED_OUTPOST, 1.5) < 4) {
-      redOutpostReserve--;
-      lastRedOutpostDropSec = simTimeSec;
-      scatterCounter++;
-      double vy = ((scatterCounter % 5) - 2) * 0.22;
-      arenaPhysics.spawnPiece(15.89, 6.76, 0.88, -1.65, vy, -0.25);
     }
   }
 

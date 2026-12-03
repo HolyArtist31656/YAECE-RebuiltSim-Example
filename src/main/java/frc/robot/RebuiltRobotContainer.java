@@ -268,7 +268,7 @@ public final class RebuiltRobotContainer {
 
   public Command toggleObjectiveCommand() {
     return Command.noRequirements(co -> yaece.toggleOptimizationObjective())
-        .named("YAECE Toggle Optimization Objective");
+        .named("YAECE Toggle Objective");
   }
 
   public Command setDefenseStrategyCommand(DefenseStrategyMode mode) {
@@ -476,7 +476,9 @@ public final class RebuiltRobotContainer {
     boolean firedOrShuttled = false;
     if (canShootOnTheMove && mechanism.tryShootOne()) {
       String siteId =
-          rec.targetId() != null && !rec.targetId().isBlank()
+          rec.intent() == EncounterIntent.SCORE
+                  && rec.targetId() != null
+                  && !rec.targetId().isBlank()
               ? rec.targetId()
               : "alliance_hub_close";
       yaece.recordSelfScored(siteId, "fuel", shift.period(), simTimeSec);

@@ -75,11 +75,17 @@ public final class FullEcosystem2027Coordinator {
     boolean jsonValid =
         json.contains("bumperLengthMeters") && json.contains("maxLinearVelocityMps");
 
-    YaplPath imported =
-        YaplPathImporter.importPathJson(
-            "{"name":"AutoCycle","waypoints":[{"x":2.0,"y":4.0,"headingDeg":0},"
-                + "{"x":6.0,"y":4.0,"headingDeg":90}]}",
-            "fallback");
+    String pathJson =
+        """
+        {
+          "name": "AutoCycle",
+          "waypoints": [
+            {"x": 2.0, "y": 4.0, "headingDeg": 0},
+            {"x": 6.0, "y": 4.0, "headingDeg": 90}
+          ]
+        }
+        """;
+    YaplPath imported = YaplPathImporter.importPathJson(pathJson, "fallback");
 
     Pose2d samplePose = new Pose2d(2.0, 4.0, Rotation2d.fromDegrees(30.0));
     Pose2d centerRed = FieldCoordinateSystem.blueWallToCenterRed(samplePose, 16.54, 8.21);

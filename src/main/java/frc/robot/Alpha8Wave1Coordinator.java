@@ -93,9 +93,22 @@ public final class Alpha8Wave1Coordinator {
     boolean pathOk = importedPath.waypoints().size() == 2 && importedPath.totalTimeSeconds() > 0.0;
 
     String cacheJson =
-        "{"eventKey":"2027mndu","seasonYear":2027,"matches":[{"matchNumber":1,"
-            + ""redTeams":[2181,254,1678],"blueTeams":[6328,2056,1114]}],"
-            + ""statboticsPriors":[{"teamNumber":6328,"epaTotal":64.0,"climbSuccessRate":0.9}]}";
+        """
+        {
+          "eventKey": "2027mndu",
+          "seasonYear": 2027,
+          "matches": [
+            {
+              "matchNumber": 1,
+              "redTeams": [2181, 254, 1678],
+              "blueTeams": [6328, 2056, 1114]
+            }
+          ],
+          "statboticsPriors": [
+            {"teamNumber": 6328, "epaTotal": 64.0, "climbSuccessRate": 0.9}
+          ]
+        }
+        """;
     TbaEventCache cache = TbaEventCache.fromJson(cacheJson);
     MatchRoster roster = cache.rosterForMatch(1, 2181).orElseThrow();
     double priorEpa = cache.priorForTeam(6328).orElseThrow().epaTotal();

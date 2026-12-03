@@ -257,7 +257,9 @@ public final class RebuiltFieldSimulator {
     Pose3d[] poses = arenaPhysics.getPiecePoses();
     List<Translation2d> out = new ArrayList<>(poses.length);
     for (Pose3d p : poses) {
-      out.add(p.getTranslation().toTranslation2d());
+      if (p.getZ() <= 0.28) {
+        out.add(p.getTranslation().toTranslation2d());
+      }
     }
     return out;
   }

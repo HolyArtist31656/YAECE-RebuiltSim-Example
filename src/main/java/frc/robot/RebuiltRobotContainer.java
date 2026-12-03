@@ -153,6 +153,7 @@ public final class RebuiltRobotContainer {
   private double darwinTrashCompactorZ = 0.554692;
   private boolean latestHazardAutoTuck = false;
   private Translation2d lockedShootPose = null;
+  private int lastObservedReplans = 0;
 
   private Optional<ShootOnTheMoveSolver.SotmSolution> latestSotm = Optional.empty();
   private Optional<PolarAutoAlignController.ChassisVelocityCommand> latestAlign = Optional.empty();
@@ -214,6 +215,8 @@ public final class RebuiltRobotContainer {
             dynamicAvoidanceConfig,
             DynamicPathFollowerConfig.builder()
                 .maxLinearSpeedMps(SimSwerveSubsystem.DARWIN_MAX_LINEAR_MPS)
+                .minCruiseSpeedMps(2.0)
+                .finalSlowdownRadiusMeters(0.35)
                 .build());
     this.cycleArbiter =
         new TacticalCycleArbiter(
@@ -334,55 +337,62 @@ public final class RebuiltRobotContainer {
     if (inAuto) {
       double minGatherX = isBlue ? 0.4 : MIDLINE_X_M + 0.5;
       double maxGatherX = isBlue ? MIDLINE_X_M - 0.5 : 16.1;
-      lockedFuel =
-          cycleArbiter.selectOptimalClumpTarget(
-              egoPos,
-              swerve.getVxFieldMps(),
-              swerve.getVyFieldMps(),
-              floorFuel,
-              otherRobots,
-              Math.max(1, capacity - held),
-              simTimeSec,
-              FIELD_LENGTH_M,
-              FIELD_WIDTH_M,
-              minGatherX,
-              maxGatherX);
+      List<Translation2d> autoFuel = filterReachableFuel(floorFuel, minGatherX, maxGatherX);
+      if (!autoFuel.isEmpty()) {
+        lockedFuel =
+            cycleArbiter.selectOptimalClumpTarget(
+                egoPos,
+                swerve.getVxFieldMps(),
+                swerve.getVyFieldMps(),
+                autoFuel,
+                otherRobots,
+                Math.max(1, capacity - held),
+                simTimeSec,
+                FIELD_LENGTH_M,
+                FIELD_WIDTH_M,
+                minGatherX,
+                maxGatherX);
+      }
     } else {
-      // Active Hub: check own Alliance Zone first, else Neutral Zone; Inactive Hub: Neutral Zone
-      // only
       if (shift.ourHubActive()) {
         double ownMinX = isBlue ? 0.25 : 12.44;
-        double ownMaxX = isBlue ? 4.10 : 16.29;
-        lockedFuel =
-            cycleArbiter.selectOptimalClumpTarget(
-                egoPos,
-                swerve.getVxFieldMps(),
-                swerve.getVyFieldMps(),
-                floorFuel,
-                otherRobots,
-                Math.max(1, capacity - held),
-                simTimeSec,
-                FIELD_LENGTH_M,
-                FIELD_WIDTH_M,
-                ownMinX,
-                ownMaxX);
+        double ownMaxX = isBlue ? 4.00 : 16.29;
+        List<Translation2d> ownFuel = filterReachableFuel(floorFuel, ownMinX, ownMaxX);
+        if (!ownFuel.isEmpty()) {
+          lockedFuel =
+              cycleArbiter.selectOptimalClumpTarget(
+                  egoPos,
+                  swerve.getVxFieldMps(),
+                  swerve.getVyFieldMps(),
+                  ownFuel,
+                  otherRobots,
+                  Math.max(1, capacity - held),
+                  simTimeSec,
+                  FIELD_LENGTH_M,
+                  FIELD_WIDTH_M,
+                  ownMinX,
+                  ownMaxX);
+        }
       }
       if (lockedFuel.isEmpty()) {
-        double neutralMinX = isBlue ? 5.2 : 6.3;
-        double neutralMaxX = isBlue ? 10.2 : 11.3;
-        lockedFuel =
-            cycleArbiter.selectOptimalClumpTarget(
-                egoPos,
-                swerve.getVxFieldMps(),
-                swerve.getVyFieldMps(),
-                floorFuel,
-                otherRobots,
-                Math.max(1, capacity - held),
-                simTimeSec,
-                FIELD_LENGTH_M,
-                FIELD_WIDTH_M,
-                neutralMinX,
-                neutralMaxX);
+        double neutralMinX = isBlue ? 5.25 : 6.30;
+        double neutralMaxX = isBlue ? 10.20 : 11.29;
+        List<Translation2d> neutralFuel = filterReachableFuel(floorFuel, neutralMinX, neutralMaxX);
+        if (!neutralFuel.isEmpty()) {
+          lockedFuel =
+              cycleArbiter.selectOptimalClumpTarget(
+                  egoPos,
+                  swerve.getVxFieldMps(),
+                  swerve.getVyFieldMps(),
+                  neutralFuel,
+                  otherRobots,
+                  Math.max(1, capacity - held),
+                  simTimeSec,
+                  FIELD_LENGTH_M,
+                  FIELD_WIDTH_M,
+                  neutralMinX,
+                  neutralMaxX);
+        }
       }
     }
 
@@ -439,6 +449,11 @@ public final class RebuiltRobotContainer {
     // 2. Live Theta* + corridor hysteresis + soft-yield aTTC-CBF via YAPL DynamicPathFollower
     ChassisVelocities safeTrans =
         pathFollower.computeVelocity(egoPos, safeGoal, otherRobots, simTimeSec, holdAtGoal);
+    int replansNow = pathFollower.getAlternatePathReplans();
+    if (replansNow != lastObservedReplans) {
+      lastObservedReplans = replansNow;
+      cycleArbiter.clearTargetLock();
+    }
 
     // 3. Hazard tuck + travel-aligned intake + Alliance-Zone-gated SOTM heading
     latestHazardAutoTuck =
@@ -624,6 +639,21 @@ public final class RebuiltRobotContainer {
     if (!opponents.isEmpty()) {
       scoutingTracksBound = true;
     }
+  }
+
+  private static List<Translation2d> filterReachableFuel(
+      List<Translation2d> allFuel, double minX, double maxX) {
+    List<Translation2d> out = new java.util.ArrayList<>(allFuel.size());
+    for (Translation2d pt : allFuel) {
+      double x = pt.getX();
+      double y = pt.getY();
+      boolean behindBlueTower = x < 1.35 && y > 2.85 && y < 5.25;
+      boolean behindRedTower = x > 15.19 && y > 2.85 && y < 5.25;
+      if (x >= minX && x <= maxX && y >= 0.55 && y <= 7.65 && !behindBlueTower && !behindRedTower) {
+        out.add(pt);
+      }
+    }
+    return out;
   }
 
   private static boolean isAnotherRobotInFrontOfIntake(

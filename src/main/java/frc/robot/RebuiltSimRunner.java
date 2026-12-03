@@ -79,14 +79,13 @@ public final class RebuiltSimRunner {
       FullEcosystem2027Coordinator.EcosystemSummary eco =
           FullEcosystem2027Coordinator.runShowcase(deployDir);
       System.out.printf(
-          "[2027 Full Stack] YAGSL imported=%d | GUI Sync (PP/BLine/Choreo)=%s | "
-              + "MaxVel(PP=%.2f, BLine=%.2f, YAPL=%.2f m/s) | Events=%s | "
+          "[2027 Full Stack] YAGSL imported=%d | YAPL Config=%s | "
+              + "MaxVel=%.2f m/s | ImportedWaypoints=%d | Events=%s | "
               + "aTTC-CBF Vx=%.2f m/s | CoprocessorOK=%s%n",
           eco.yagslImportedFieldCount(),
-          eco.deployConfigsInSync() ? "OK" : "DRIFT",
-          eco.pathPlannerEffectiveMaxVelMps(),
-          eco.blineEffectiveMaxVelMps(),
+          eco.yaplConfigJsonValid() ? "OK" : "INVALID",
           eco.yaplEffectiveMaxVelMps(),
+          eco.importedWaypointCount(),
           eco.firedPathEvents(),
           eco.wave2Summary().filteredClosingVx(),
           eco.coprocessorHealthyAtStart());

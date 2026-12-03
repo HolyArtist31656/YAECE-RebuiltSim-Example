@@ -152,6 +152,7 @@ public final class RebuiltRobotContainer {
   private double darwinHoodDeltaRad = 0.0;
   private double darwinTrashCompactorZ = 0.554692;
   private boolean latestHazardAutoTuck = false;
+  private Translation2d lockedShootPose = null;
 
   private Optional<ShootOnTheMoveSolver.SotmSolution> latestSotm = Optional.empty();
   private Optional<PolarAutoAlignController.ChassisVelocityCommand> latestAlign = Optional.empty();
@@ -327,46 +328,101 @@ public final class RebuiltRobotContainer {
             held,
             capacity);
 
-    double minGatherX = inAuto && ourAlliance == AllianceSide.RED ? MIDLINE_X_M + 0.5 : 0.4;
-    double maxGatherX = inAuto && ourAlliance == AllianceSide.BLUE ? MIDLINE_X_M - 0.5 : 16.1;
+    boolean isBlue = ourAlliance == AllianceSide.BLUE;
     List<Translation2d> floorFuel = fieldSim.getFloorFuelPositions();
-    Optional<Translation2d> lockedFuel =
-        cycleArbiter.selectOptimalClumpTarget(
-            egoPos,
-            swerve.getVxFieldMps(),
-            swerve.getVyFieldMps(),
-            floorFuel,
-            otherRobots,
-            Math.max(1, capacity - held),
-            simTimeSec,
-            FIELD_LENGTH_M,
-            FIELD_WIDTH_M,
-            minGatherX,
-            maxGatherX);
+    Optional<Translation2d> lockedFuel = Optional.empty();
+    if (inAuto) {
+      double minGatherX = isBlue ? 0.4 : MIDLINE_X_M + 0.5;
+      double maxGatherX = isBlue ? MIDLINE_X_M - 0.5 : 16.1;
+      lockedFuel =
+          cycleArbiter.selectOptimalClumpTarget(
+              egoPos,
+              swerve.getVxFieldMps(),
+              swerve.getVyFieldMps(),
+              floorFuel,
+              otherRobots,
+              Math.max(1, capacity - held),
+              simTimeSec,
+              FIELD_LENGTH_M,
+              FIELD_WIDTH_M,
+              minGatherX,
+              maxGatherX);
+    } else {
+      // Active Hub: check own Alliance Zone first, else Neutral Zone; Inactive Hub: Neutral Zone
+      // only
+      if (shift.ourHubActive()) {
+        double ownMinX = isBlue ? 0.25 : 12.44;
+        double ownMaxX = isBlue ? 4.10 : 16.29;
+        lockedFuel =
+            cycleArbiter.selectOptimalClumpTarget(
+                egoPos,
+                swerve.getVxFieldMps(),
+                swerve.getVyFieldMps(),
+                floorFuel,
+                otherRobots,
+                Math.max(1, capacity - held),
+                simTimeSec,
+                FIELD_LENGTH_M,
+                FIELD_WIDTH_M,
+                ownMinX,
+                ownMaxX);
+      }
+      if (lockedFuel.isEmpty()) {
+        double neutralMinX = isBlue ? 5.2 : 6.3;
+        double neutralMaxX = isBlue ? 10.2 : 11.3;
+        lockedFuel =
+            cycleArbiter.selectOptimalClumpTarget(
+                egoPos,
+                swerve.getVxFieldMps(),
+                swerve.getVyFieldMps(),
+                floorFuel,
+                otherRobots,
+                Math.max(1, capacity - held),
+                simTimeSec,
+                FIELD_LENGTH_M,
+                FIELD_WIDTH_M,
+                neutralMinX,
+                neutralMaxX);
+      }
+    }
 
-    boolean inAllianceShootZone =
-        ourAlliance == AllianceSide.BLUE ? egoPos.getX() <= 4.0 : egoPos.getX() >= 12.54;
+    boolean inAllianceShootZone = isBlue ? egoPos.getX() <= 4.0 : egoPos.getX() >= 12.54;
     boolean inDefenseMode =
         rec.intent() == EncounterIntent.DEFEND_INTERCEPT
             || rec.intent() == EncounterIntent.DEFEND_PIN_RETREAT;
+    boolean preStageForShift =
+        !shift.ourHubActive() && shift.secondsRemainingInWindow() <= 6.5 && held >= 24;
 
     Translation2d rawGoal;
     boolean holdAtGoal = false;
     if (inDefenseMode) {
-      rawGoal = rec.targetPose3d().toPose2d().getTranslation();
-    } else if (cycleIntent == EncounterIntent.SCORE) {
-      double shootX = ourAlliance == AllianceSide.BLUE ? 2.4 : 14.1;
-      double clampedY = Math.max(1.5, Math.min(6.7, egoPos.getY()));
-      if (!inAllianceShootZone && clampedY > 3.1 && clampedY < 5.0) {
-        clampedY = egoPos.getY() >= 4.03 ? 5.6 : 2.5;
+      lockedShootPose = null;
+      Translation2d defPt = rec.targetPose3d().toPose2d().getTranslation();
+      double safeX = isBlue ? Math.min(13.2, defPt.getX()) : Math.max(3.3, defPt.getX());
+      double safeY = Math.max(0.75, Math.min(7.45, defPt.getY()));
+      rawGoal = new Translation2d(safeX, safeY);
+    } else if (cycleIntent == EncounterIntent.SCORE
+        || cycleIntent == EncounterIntent.HOLD_STAGE
+        || preStageForShift) {
+      if (lockedShootPose == null) {
+        double shootX = isBlue ? 2.75 : 13.79;
+        double shootY = egoPos.getY() >= 4.03 ? 5.30 : 2.75;
+        lockedShootPose = new Translation2d(shootX, shootY);
       }
-      rawGoal = new Translation2d(shootX, clampedY);
-      holdAtGoal = inAllianceShootZone && egoPos.getDistance(rawGoal) <= 0.45;
+      rawGoal = lockedShootPose;
+      holdAtGoal = inAllianceShootZone && egoPos.getDistance(lockedShootPose) <= 0.45;
+    } else if (cycleIntent == EncounterIntent.SHUTTLE) {
+      lockedShootPose = null;
+      double shuttleX = isBlue ? 6.10 : 10.44;
+      double shuttleY = egoPos.getY() >= 4.03 ? 5.60 : 2.50;
+      rawGoal = new Translation2d(shuttleX, shuttleY);
     } else if (lockedFuel.isPresent()) {
+      lockedShootPose = null;
       rawGoal =
           cycleArbiter.offsetWallHuggingTarget(lockedFuel.get(), FIELD_LENGTH_M, FIELD_WIDTH_M);
     } else {
-      rawGoal = new Translation2d(ourAlliance == AllianceSide.BLUE ? 6.5 : 10.0, 4.1);
+      lockedShootPose = null;
+      rawGoal = new Translation2d(isBlue ? 7.5 : 9.0, 5.2);
     }
 
     if (inAuto) {
@@ -435,7 +491,8 @@ public final class RebuiltRobotContainer {
             && !latestHazardAutoTuck
             && !isAnotherRobotInFrontOfIntake(swerve.getPose2d(), otherRobots)
             && !inDefenseMode
-            && (cycleIntent == EncounterIntent.GATHER || cycleIntent == EncounterIntent.SHUTTLE)
+            && !preStageForShift
+            && cycleIntent == EncounterIntent.GATHER
             && mechanism.canIntakeMore();
     if (intakeDeployed) {
       int room = capacity - mechanism.getHeldFuelCount();

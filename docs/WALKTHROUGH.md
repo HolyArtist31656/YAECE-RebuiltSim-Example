@@ -56,4 +56,4 @@ Open AdvantageScope, connect to `127.0.0.1` (NT4), open a **3D Field** tab, and 
 
 - **Wave 1 (`Alpha8Wave1Coordinator`):** Demonstrates offline `TbaEventCache` loading, `EmpiricalBayesTeamEstimator` shrinkage, `DisabledRobotDetector` fault detection, `DisabledRobotObstaclePromoter` NavGrid promotion, and `CadPhysicalSpecExtractor` single-source config sync.
 - **Wave 2 (`Alpha8Wave2Coordinator`):** Demonstrates `yaece.strategy` OR/game-theory solvers (`NextSlotOptimizer`, `AmplifyWindowScheduler`, `EndgameStoppingSolver`, `WpaObjectiveArbiter`, `OnlineCapabilityTracker`, `PhantomCbbaCoordinator`, `BlottoDefenseAllocator`), `MatchDegradationSimModel`, and YAPL `AttcCbfSafetyFilter`.
-- **Pit Sync & CI Drift Guard:** Stage offline event caches in the pits via `./gradlew yaecePitSync -PeventKey=2027mndu -PseasonYear=2027` in `YAECE`, and verify config parity via `./gradlew checkYaplConfigSync`.
+- **Pit Sync & CI Drift Guard:** Stage offline event caches in the pits via `./gradlew yaecePitSync -PeventKey=2027mndu -PseasonYear=2027` in `YAECE`..

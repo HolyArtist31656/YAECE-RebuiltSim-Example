@@ -53,8 +53,7 @@ class FullEcosystem2027SimulationTest {
     assertTrue(Files.exists(outFile));
     assertTrue(Files.readString(outFile).contains("bumperLengthMeters"));
 
-    YaplPath path =
-        YaplPathImporter.importPathJson("[[1.0, 2.0, 0.0], [5.0, 2.0, 0.0]]", "Sprint");
+    YaplPath path = YaplPathImporter.importPathJson("[[1.0, 2.0, 0.0], [5.0, 2.0, 0.0]]", "Sprint");
     assertEquals(2, path.waypoints().size());
     assertTrue(path.totalTimeSeconds() > 0.0);
   }

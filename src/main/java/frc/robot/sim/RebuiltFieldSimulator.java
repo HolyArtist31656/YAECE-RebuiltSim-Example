@@ -3,15 +3,18 @@
 
 package frc.robot.sim;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
 import java.util.List;
 import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Pose3d;
+import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.geometry.Rotation3d;
 import org.wpilib.math.geometry.Translation2d;
 import org.wpilib.math.geometry.Translation3d;
+import yacsim.core.physics.ArenaGamePiecePhysicsConfig;
+import yacsim.core.physics.GamePieceArenaPhysicsSim;
+import yacsim.core.physics.IntakeFootprintConfig;
+import yacsim.core.physics.RobotBoundaryConfig;
 import yaece.perception.GamePieceObservation6DoF;
 import yaece.perception.RobotAffiliation;
 import yaece.perception.RobotObservation;
@@ -20,42 +23,32 @@ import yaece.season.SeasonConfig;
 import yaece.season.StaticObstacleSpec;
 
 /**
- * Full-field 6-robot FRC 2026 REBUILT simulator with real 3D rigid-body FUEL physics:
+ * Full-field 6-robot FRC 2026 REBUILT simulator backed by YACSim's {@link
+ * GamePieceArenaPhysicsSim}, {@link IntakeFootprintConfig}, and {@link RobotBoundaryConfig}.
  *
  * <ul>
- *   <li>Every FUEL ball has live 3D position, velocity, spin/roll orientation, gravity, carpet
- *       bounce restitution, rolling friction, wall/Hub/Trench bounces, elastic ball-to-ball
- *       scattering, and robot-bumper bumping.
- *   <li>Shuttled FUEL flies in real 3D parabolic arcs from the launching robot into the Alliance
- *       Zone, bounces on the carpet, and rolls into staged piles; Hub-scored FUEL ejects off the
- *       Hub's Neutral-Zone exit ramp after a 2.0 s chute transit delay.
- *   <li>Hard 2D static-obstacle push-out and 6-robot rigid-body pairwise separation ensure zero
- *       Hub clipping and zero robot overlap.
+ *   <li>All 3D FUEL rigid-body physics (gravity, carpet bounce restitution, rolling friction,
+ *       wall/Hub/Trench bounces, elastic ball-to-ball scattering, robot-bumper bumping, parabolic
+ *       shuttling, and 2.0 s Hub chute returns) delegate to {@link GamePieceArenaPhysicsSim}.
+ *   <li>Multi-robot pairwise spacing and rotated-bumper wall clamping delegate to {@link
+ *       RobotBoundaryConfig}.
  * </ul>
  */
 public final class RebuiltFieldSimulator {
   public static final double ROBOT_RADIUS_M = 0.44;
-  public static final double MIN_ROBOT_SPACING_M = 0.90;
-  public static final double FUEL_RADIUS_M = 0.075;
+  public static final double MIN_ROBOT_SPACING_M =
+      RobotBoundaryConfig.DEFAULT_MIN_ROBOT_SPACING_METERS;
+  public static final double FUEL_RADIUS_M = ArenaGamePiecePhysicsConfig.DEFAULT_RADIUS_METERS;
+  public static final double FIELD_LENGTH_M =
+      ArenaGamePiecePhysicsConfig.DEFAULT_FIELD_LENGTH_METERS;
+  public static final double FIELD_WIDTH_M = ArenaGamePiecePhysicsConfig.DEFAULT_FIELD_WIDTH_METERS;
 
-  private static final double FIELD_LENGTH_M = 16.54;
-  private static final double FIELD_WIDTH_M = 8.21;
-  private static final double GRAVITY_MPS2 = 9.81;
-  private static final double FLOOR_RESTITUTION = 0.56;
-  private static final double WALL_RESTITUTION = 0.60;
-  private static final double BALL_RESTITUTION = 0.55;
-  private static final double ROLLING_FRICTION_MPS2 = 0.95;
-  private static final double AIR_DRAG_PER_SEC = 0.16;
   private static final double PICKUP_RADIUS_M = 0.85;
-  private static final double MAX_INTAKE_Z_M = 0.28;
-  private static final double HUB_CHUTE_TRANSIT_SEC = 2.0;
-  private static final double OUTPOST_DROP_INTERVAL_SEC = 1.6;
-  private static final int INITIAL_OUTPOST_RESERVE_PER_SIDE = 24;
+  private static final double MAX_INTAKE_Z_M = IntakeFootprintConfig.DEFAULT_MAX_INTAKE_Z_METERS;
+  private static final double OBSTACLE_MAX_Z_M = 1.85;
 
   private static final Translation2d BLUE_HUB = new Translation2d(4.62, 4.03);
   private static final Translation2d RED_HUB = new Translation2d(11.92, 4.03);
-  private static final Translation2d BLUE_OUTPOST = new Translation2d(1.05, 1.45);
-  private static final Translation2d RED_OUTPOST = new Translation2d(15.49, 6.76);
 
   private record ObstacleRect(double minX, double minY, double maxX, double maxY) {
     boolean contains(Translation2d pt, double pad) {
@@ -63,32 +56,6 @@ public final class RebuiltFieldSimulator {
           && pt.getX() <= maxX + pad
           && pt.getY() >= minY - pad
           && pt.getY() <= maxY + pad;
-    }
-  }
-
-  private record HubReturnEntry(boolean blueHub, double releaseTimeSec) {}
-
-  private static final class FuelBody {
-    double x;
-    double y;
-    double z;
-    double vx;
-    double vy;
-    double vz;
-    double roll;
-    double pitch;
-
-    FuelBody(double x, double y, double z, double vx, double vy, double vz) {
-      this.x = x;
-      this.y = y;
-      this.z = z;
-      this.vx = vx;
-      this.vy = vy;
-      this.vz = vz;
-    }
-
-    Translation2d xy() {
-      return new Translation2d(x, y);
     }
   }
 
@@ -126,22 +93,29 @@ public final class RebuiltFieldSimulator {
   }
 
   private final List<ObstacleRect> staticObstacles = new ArrayList<>();
-  private final List<FuelBody> floorFuel = new ArrayList<>();
   private final List<SimAgent> agents = new ArrayList<>();
-  private final Deque<HubReturnEntry> hubReturnQueue = new ArrayDeque<>();
+  private final ArenaGamePiecePhysicsConfig arenaConfig = ArenaGamePiecePhysicsConfig.defaults();
+  private final IntakeFootprintConfig frontRollerFootprint =
+      IntakeFootprintConfig.builder()
+          .minLocalXMeters(0.08)
+          .maxLocalXMeters(0.92)
+          .halfWidthYMeters(0.46)
+          .build();
+  private final IntakeFootprintConfig npcPickupFootprint =
+      IntakeFootprintConfig.builder()
+          .minLocalXMeters(0.0)
+          .maxLocalXMeters(PICKUP_RADIUS_M)
+          .halfWidthYMeters(PICKUP_RADIUS_M)
+          .maxIntakeZMeters(MAX_INTAKE_Z_M)
+          .maxPiecesPerTick(1)
+          .build();
+  private final RobotBoundaryConfig robotBoundary = RobotBoundaryConfig.defaults();
 
-  private int blueOutpostReserve = INITIAL_OUTPOST_RESERVE_PER_SIDE;
-  private int redOutpostReserve = INITIAL_OUTPOST_RESERVE_PER_SIDE;
-  private double lastBlueOutpostDropSec = -10.0;
-  private double lastRedOutpostDropSec = -10.0;
+  private GamePieceArenaPhysicsSim arenaPhysics;
 
   private int allyScoredPoints = 0;
   private int opponentScoredPoints = 0;
   private int totalFuelShuttled = 0;
-  private int totalHubReturnsReleased = 0;
-  private int fuelBounceCount = 0;
-  private int fuelBallCollisionCount = 0;
-  private int fuelRobotBumpCount = 0;
   private int scatterCounter = 0;
   private double minObservedRobotSpacingMeters = Double.POSITIVE_INFINITY;
   private int staticObstaclePenetrationCount = 0;
@@ -216,12 +190,12 @@ public final class RebuiltFieldSimulator {
    * robot preloads and finite Outpost reserves; zero random Alliance Zone floor scatter).
    */
   public void resetFieldFuel() {
-    floorFuel.clear();
-    hubReturnQueue.clear();
-    blueOutpostReserve = INITIAL_OUTPOST_RESERVE_PER_SIDE;
-    redOutpostReserve = INITIAL_OUTPOST_RESERVE_PER_SIDE;
-    lastBlueOutpostDropSec = -10.0;
-    lastRedOutpostDropSec = -10.0;
+    arenaPhysics = new GamePieceArenaPhysicsSim(arenaConfig);
+    for (ObstacleRect r : staticObstacles) {
+      arenaPhysics.addStaticObstacle(
+          new GamePieceArenaPhysicsSim.ObstacleRect(
+              r.minX(), r.minY(), r.maxX(), r.maxY(), OBSTACLE_MAX_Z_M));
+    }
 
     // 120 FUEL organized cleanly in the Neutral Zone center pool
     int cols = 10;
@@ -237,7 +211,15 @@ public final class RebuiltFieldSimulator {
 
   /** Enqueues a scored FUEL for 2.0 s Hub chute transit and Neutral-Zone ramp re-introduction. */
   public void enqueueHubReturn(boolean blueHub, double nowSec) {
-    hubReturnQueue.addLast(new HubReturnEntry(blueHub, nowSec + HUB_CHUTE_TRANSIT_SEC));
+    scatterCounter++;
+    double fracY = ((scatterCounter * 41) % 17) / 16.0;
+    double speedFrac = ((scatterCounter * 29) % 13) / 12.0;
+    double exitX = blueHub ? 5.38 : 11.16;
+    double exitY = 3.15 + fracY * 1.75;
+    double vx = (blueHub ? 1.0 : -1.0) * (1.85 + speedFrac * 1.25);
+    double vy = (fracY - 0.5) * 1.6;
+    arenaPhysics.enqueueChuteReturn(
+        nowSec, new Translation3d(exitX, exitY, 0.85), new Translation3d(vx, vy, -0.35));
   }
 
   /**
@@ -250,24 +232,29 @@ public final class RebuiltFieldSimulator {
       scatterCounter++;
       double fracX = ((scatterCounter * 37) % 19) / 18.0;
       double fracY = ((scatterCounter * 53) % 23) / 22.0;
-      double targetX = toBlueAlliance ? (1.85 + fracX * 1.65) : (13.04 + fracX * 1.65);
-      double targetY = 1.65 + fracY * 4.90;
+      boolean northTrench = launchPos.getY() >= 4.03;
+      double targetX = toBlueAlliance ? (2.35 + fracX * 1.20) : (12.99 + fracX * 1.20);
+      double targetY = northTrench ? (6.85 + fracY * 0.65) : (0.70 + fracY * 0.65);
       Translation2d landing = resolveStaticCollisions(new Translation2d(targetX, targetY), 0.30);
-
-      double z0 = 0.56;
-      double dist =
-          Math.hypot(landing.getX() - launchPos.getX(), landing.getY() - launchPos.getY());
-      double tof = Math.max(0.55, Math.min(1.15, dist / 5.4));
-      double vx = (landing.getX() - launchPos.getX()) / tof;
-      double vy = (landing.getY() - launchPos.getY()) / tof;
-      double vz = (FUEL_RADIUS_M - z0 + 0.5 * GRAVITY_MPS2 * tof * tof) / tof;
-      floorFuel.add(new FuelBody(launchPos.getX(), launchPos.getY(), z0, vx, vy, vz));
+      arenaPhysics.launchParabolicArc(launchPos, 0.56, landing);
       totalFuelShuttled++;
     }
   }
 
+  public GamePieceArenaPhysicsSim getArenaPhysicsSim() {
+    return arenaPhysics;
+  }
+
+  public RobotBoundaryConfig getRobotBoundaryConfig() {
+    return robotBoundary;
+  }
+
+  public IntakeFootprintConfig getIntakeFootprintConfig() {
+    return frontRollerFootprint;
+  }
+
   public int getFloorFuelCount() {
-    return floorFuel.size();
+    return arenaPhysics.getActivePieceCount();
   }
 
   public int getAllyScoredPoints() {
@@ -283,19 +270,19 @@ public final class RebuiltFieldSimulator {
   }
 
   public int getTotalHubReturnsReleased() {
-    return totalHubReturnsReleased;
+    return arenaPhysics.getChuteReturnsReleased();
   }
 
   public int getFuelBounceCount() {
-    return fuelBounceCount;
+    return arenaPhysics.getBounceCount();
   }
 
   public int getFuelBallCollisionCount() {
-    return fuelBallCollisionCount;
+    return arenaPhysics.getBallCollisionCount();
   }
 
   public int getFuelRobotBumpCount() {
-    return fuelRobotBumpCount;
+    return arenaPhysics.getRobotBumpCount();
   }
 
   public int getTotalConservedFuel(int egoHeldFuel) {
@@ -303,12 +290,10 @@ public final class RebuiltFieldSimulator {
     for (SimAgent a : agents) {
       agentHeld += a.heldFuel;
     }
-    return floorFuel.size()
+    return arenaPhysics.getActivePieceCount()
         + egoHeldFuel
         + agentHeld
-        + blueOutpostReserve
-        + redOutpostReserve
-        + hubReturnQueue.size();
+        + arenaPhysics.getQueuedChuteCount();
   }
 
   public double getMinObservedRobotSpacingMeters() {
@@ -337,6 +322,20 @@ public final class RebuiltFieldSimulator {
     return out;
   }
 
+  /** Returns all reachable floor FUEL positions within {@code [minX, maxX]}. */
+  public List<Translation2d> getFloorFuelPositionsInXRange(double minX, double maxX) {
+    Pose3d[] poses = arenaPhysics.getPiecePoses();
+    List<Translation2d> out = new ArrayList<>(poses.length);
+    for (Pose3d p : poses) {
+      double x = p.getX();
+      double y = p.getY();
+      if (p.getZ() <= MAX_INTAKE_Z_M && x >= minX && x <= maxX && !isUnreachablePocket(x, y)) {
+        out.add(new Translation2d(x, y));
+      }
+    }
+    return out;
+  }
+
   public Translation2d findNearestFuel(Translation2d pos) {
     return findNearestFuelInXRange(pos, 0.0, FIELD_LENGTH_M);
   }
@@ -344,71 +343,38 @@ public final class RebuiltFieldSimulator {
   public Translation2d findNearestFuelInXRange(Translation2d pos, double minX, double maxX) {
     Translation2d best = null;
     double bestDist = Double.POSITIVE_INFINITY;
-    for (FuelBody b : floorFuel) {
-      if (b.z > MAX_INTAKE_Z_M || b.x < minX || b.x > maxX || isUnreachablePocket(b.x, b.y)) {
+    for (Pose3d p : arenaPhysics.getPiecePoses()) {
+      double x = p.getX();
+      double y = p.getY();
+      if (p.getZ() > MAX_INTAKE_Z_M || x < minX || x > maxX || isUnreachablePocket(x, y)) {
         continue;
       }
-      double d = Math.hypot(b.x - pos.getX(), b.y - pos.getY());
+      double d = Math.hypot(x - pos.getX(), y - pos.getY());
       if (d < bestDist) {
         bestDist = d;
-        best = b.xy();
+        best = new Translation2d(x, y);
       }
     }
     return best;
   }
 
   /**
-   * Directional wide-roller intake on the front of Darwin ({@code x_local in [+0.30, +0.74] m,
-   * |y_local| <= 0.42 m}): collects up to {@code maxCount} floor balls simultaneously the instant
-   * the extended roller edge touches them, while side/rear bumper contact bumps balls away.
+   * Directional wide-roller intake on the front of Darwin delegated to {@link
+   * GamePieceArenaPhysicsSim#consumeInIntakeFootprint}.
    */
   public int consumeFuelInFrontRoller(Pose2d robotPose, int maxCount) {
-    if (maxCount <= 0 || floorFuel.isEmpty()) {
-      return 0;
-    }
-    double rx = robotPose.getX();
-    double ry = robotPose.getY();
-    double heading = robotPose.getRotation().getRadians();
-    double cos = Math.cos(heading);
-    double sin = Math.sin(heading);
-
-    int consumed = 0;
-    for (int i = floorFuel.size() - 1; i >= 0 && consumed < maxCount; i--) {
-      FuelBody b = floorFuel.get(i);
-      if (b.z > MAX_INTAKE_Z_M) {
-        continue;
-      }
-      double dx = b.x - rx;
-      double dy = b.y - ry;
-      double lx = dx * cos + dy * sin;
-      double ly = -dx * sin + dy * cos;
-      if (lx >= 0.18 && lx <= 0.82 && Math.abs(ly) <= 0.45) {
-        floorFuel.remove(i);
-        consumed++;
-      }
-    }
-    return consumed;
+    return arenaPhysics.consumeInIntakeFootprint(robotPose, frontRollerFootprint, maxCount);
   }
 
   public boolean tryConsumeNearestFuel(Translation2d egoPos) {
-    int bestIdx = -1;
-    double bestDist = PICKUP_RADIUS_M;
-    for (int i = 0; i < floorFuel.size(); i++) {
-      FuelBody b = floorFuel.get(i);
-      if (b.z > MAX_INTAKE_Z_M) {
-        continue;
-      }
-      double d = Math.hypot(b.x - egoPos.getX(), b.y - egoPos.getY());
-      if (d <= bestDist) {
-        bestDist = d;
-        bestIdx = i;
-      }
-    }
-    if (bestIdx >= 0) {
-      floorFuel.remove(bestIdx);
+    if (arenaPhysics.consumeInIntakeFootprint(
+            new Pose2d(egoPos, new Rotation2d()), npcPickupFootprint, 1)
+        > 0) {
       return true;
     }
-    return false;
+    return arenaPhysics.consumeInIntakeFootprint(
+            new Pose2d(egoPos, Rotation2d.fromRadians(Math.PI)), npcPickupFootprint, 1)
+        > 0;
   }
 
   /** Pushes a circular robot cleanly out of all static obstacles and perimeter walls. */
@@ -478,9 +444,8 @@ public final class RebuiltFieldSimulator {
   }
 
   /**
-   * Resolves 6-robot rigid-body collisions, static-obstacle push-out, and steps full 3D FUEL
-   * rigid-body physics (gravity, carpet bounce, rolling friction, wall/Hub bounce, ball-to-ball
-   * scattering, and robot-bumper bumping).
+   * Resolves 6-robot rigid-body collisions via {@link RobotBoundaryConfig}, static-obstacle
+   * push-out, and steps full 3D FUEL rigid-body physics via {@link GamePieceArenaPhysicsSim}.
    */
   public Translation2d resolveAllRobotCollisions(
       Translation2d egoPos,
@@ -505,26 +470,8 @@ public final class RebuiltFieldSimulator {
       vys[i + 1] = agents.get(i).vy;
     }
 
-    for (int iter = 0; iter < 5; iter++) {
-      for (int i = 0; i < n; i++) {
-        for (int j = i + 1; j < n; j++) {
-          double dx = xs[j] - xs[i];
-          double dy = ys[j] - ys[i];
-          double dist = Math.hypot(dx, dy);
-          if (dist < MIN_ROBOT_SPACING_M) {
-            double nx = dist > 1e-6 ? dx / dist : 1.0;
-            double ny = dist > 1e-6 ? dy / dist : 0.0;
-            double overlap = (MIN_ROBOT_SPACING_M - dist) + 0.004;
-            double halfPush = 0.5 * overlap;
-            double tx = -ny * 0.012;
-            double ty = nx * 0.012;
-            xs[i] -= nx * halfPush - tx;
-            ys[i] -= ny * halfPush - ty;
-            xs[j] += nx * halfPush + tx;
-            ys[j] += ny * halfPush + ty;
-          }
-        }
-      }
+    for (int iter = 0; iter < 3; iter++) {
+      robotBoundary.resolveMultiRobotSpacing(xs, ys, 2);
       for (int i = 0; i < n; i++) {
         Translation2d safe =
             resolveStaticCollisions(new Translation2d(xs[i], ys[i]), ROBOT_RADIUS_M);
@@ -552,204 +499,19 @@ public final class RebuiltFieldSimulator {
       }
     }
 
-    // Step 3D rigid-body FUEL physics with 2 substeps for crisp bouncing and ball-ball scattering
-    stepFuelPhysics(dtSec, xs, ys, vxs, vys, egoHeadingRad, egoIntakeDeployed);
+    List<GamePieceArenaPhysicsSim.RobotBodyState> robotBodies = new ArrayList<>(n);
+    robotBodies.add(
+        new GamePieceArenaPhysicsSim.RobotBodyState(
+            xs[0], ys[0], egoHeadingRad, vxs[0], vys[0], ROBOT_RADIUS_M, egoIntakeDeployed));
+    for (int i = 0; i < agents.size(); i++) {
+      SimAgent a = agents.get(i);
+      double heading = Math.hypot(a.vx, a.vy) > 0.1 ? Math.atan2(a.vy, a.vx) : 0.0;
+      robotBodies.add(
+          new GamePieceArenaPhysicsSim.RobotBodyState(
+              xs[i + 1], ys[i + 1], heading, vxs[i + 1], vys[i + 1], ROBOT_RADIUS_M, false));
+    }
+    arenaPhysics.step(dtSec, robotBodies);
     return resolvedEgo;
-  }
-
-  private void stepFuelPhysics(
-      double dtSec,
-      double[] robotXs,
-      double[] robotYs,
-      double[] robotVxs,
-      double[] robotVys,
-      double egoHeadingRad,
-      boolean egoIntakeDeployed) {
-    if (dtSec <= 0.0 || floorFuel.isEmpty()) {
-      return;
-    }
-    int substeps = 2;
-    double subDt = dtSec / substeps;
-    int ballCount = floorFuel.size();
-    double minBallDist = 2.0 * FUEL_RADIUS_M;
-    double minBallDistSq = minBallDist * minBallDist;
-    double robotBumpRadius = ROBOT_RADIUS_M + FUEL_RADIUS_M;
-    double robotBumpRadiusSq = robotBumpRadius * robotBumpRadius;
-
-    for (int step = 0; step < substeps; step++) {
-      // 1. Gravity, air drag, carpet rolling friction, floor/wall/Hub bounce
-      for (int i = 0; i < ballCount; i++) {
-        FuelBody b = floorFuel.get(i);
-        boolean airborne = b.z > FUEL_RADIUS_M + 1e-3 || b.vz > 1e-3;
-        if (airborne) {
-          b.vz -= GRAVITY_MPS2 * subDt;
-          double dragFactor = Math.max(0.0, 1.0 - AIR_DRAG_PER_SEC * subDt);
-          b.vx *= dragFactor;
-          b.vy *= dragFactor;
-          b.vz *= dragFactor;
-        } else {
-          double speedXy = Math.hypot(b.vx, b.vy);
-          if (speedXy > 1e-4) {
-            double decel = Math.min(speedXy, ROLLING_FRICTION_MPS2 * subDt);
-            double scale = (speedXy - decel) / speedXy;
-            b.vx *= scale;
-            b.vy *= scale;
-          } else {
-            b.vx = 0.0;
-            b.vy = 0.0;
-          }
-        }
-
-        b.x += b.vx * subDt;
-        b.y += b.vy * subDt;
-        b.z += b.vz * subDt;
-
-        // Visual rolling orientation
-        if (!airborne) {
-          b.pitch += (b.vx * subDt) / FUEL_RADIUS_M;
-          b.roll -= (b.vy * subDt) / FUEL_RADIUS_M;
-        }
-
-        // Floor carpet bounce
-        if (b.z < FUEL_RADIUS_M) {
-          b.z = FUEL_RADIUS_M;
-          if (b.vz < -0.35) {
-            b.vz = -b.vz * FLOOR_RESTITUTION;
-            b.vx *= 0.90;
-            b.vy *= 0.90;
-            fuelBounceCount++;
-          } else {
-            b.vz = 0.0;
-          }
-        }
-
-        // Perimeter wall bounces
-        if (b.x < FUEL_RADIUS_M) {
-          b.x = FUEL_RADIUS_M;
-          b.vx = Math.abs(b.vx) * WALL_RESTITUTION;
-          fuelBounceCount++;
-        } else if (b.x > FIELD_LENGTH_M - FUEL_RADIUS_M) {
-          b.x = FIELD_LENGTH_M - FUEL_RADIUS_M;
-          b.vx = -Math.abs(b.vx) * WALL_RESTITUTION;
-          fuelBounceCount++;
-        }
-        if (b.y < FUEL_RADIUS_M) {
-          b.y = FUEL_RADIUS_M;
-          b.vy = Math.abs(b.vy) * WALL_RESTITUTION;
-          fuelBounceCount++;
-        } else if (b.y > FIELD_WIDTH_M - FUEL_RADIUS_M) {
-          b.y = FIELD_WIDTH_M - FUEL_RADIUS_M;
-          b.vy = -Math.abs(b.vy) * WALL_RESTITUTION;
-          fuelBounceCount++;
-        }
-
-        // Static obstacle bounces (Hubs, Towers, Trench pillars when below 1.85 m)
-        if (b.z < 1.85) {
-          for (ObstacleRect r : staticObstacles) {
-            double cx = Math.max(r.minX(), Math.min(r.maxX(), b.x));
-            double cy = Math.max(r.minY(), Math.min(r.maxY(), b.y));
-            double dx = b.x - cx;
-            double dy = b.y - cy;
-            double distSq = dx * dx + dy * dy;
-            if (distSq < FUEL_RADIUS_M * FUEL_RADIUS_M) {
-              double nx;
-              double ny;
-              if (distSq < 1e-10) {
-                nx = b.x < 0.5 * (r.minX() + r.maxX()) ? -1.0 : 1.0;
-                ny = 0.0;
-                b.x = nx < 0 ? r.minX() - FUEL_RADIUS_M - 0.005 : r.maxX() + FUEL_RADIUS_M + 0.005;
-              } else {
-                double dist = Math.sqrt(distSq);
-                nx = dx / dist;
-                ny = dy / dist;
-                double push = (FUEL_RADIUS_M - dist) + 0.002;
-                b.x += nx * push;
-                b.y += ny * push;
-              }
-              double vn = b.vx * nx + b.vy * ny;
-              if (vn < 0.0) {
-                b.vx -= (1.0 + WALL_RESTITUTION) * vn * nx;
-                b.vy -= (1.0 + WALL_RESTITUTION) * vn * ny;
-                fuelBounceCount++;
-              }
-            }
-          }
-        }
-      }
-
-      // 2. Elastic 3D ball-to-ball collisions (scattering & pile bumping)
-      for (int i = 0; i < ballCount; i++) {
-        FuelBody a = floorFuel.get(i);
-        for (int j = i + 1; j < ballCount; j++) {
-          FuelBody b = floorFuel.get(j);
-          double dx = b.x - a.x;
-          double dy = b.y - a.y;
-          double dz = b.z - a.z;
-          double distSq = dx * dx + dy * dy + dz * dz;
-          if (distSq < minBallDistSq) {
-            double dist = Math.sqrt(distSq);
-            double nx = dist > 1e-5 ? dx / dist : 1.0;
-            double ny = dist > 1e-5 ? dy / dist : 0.0;
-            double nz = dist > 1e-5 ? dz / dist : 0.0;
-            double overlap = 0.5 * (minBallDist - dist);
-            a.x -= nx * overlap;
-            a.y -= ny * overlap;
-            b.x += nx * overlap;
-            b.y += ny * overlap;
-
-            double rvx = b.vx - a.vx;
-            double rvy = b.vy - a.vy;
-            double rvz = b.vz - a.vz;
-            double vn = rvx * nx + rvy * ny + rvz * nz;
-            if (vn < 0.0) {
-              double impulse = -0.5 * (1.0 + BALL_RESTITUTION) * vn;
-              a.vx -= impulse * nx;
-              a.vy -= impulse * ny;
-              a.vz -= impulse * nz;
-              b.vx += impulse * nx;
-              b.vy += impulse * ny;
-              b.vz += impulse * nz;
-              fuelBallCollisionCount++;
-            }
-          }
-        }
-      }
-
-      // 3. Robot-bumper-to-ball bumping (all 6 robots physically push & kick floor balls)
-      for (int i = 0; i < ballCount; i++) {
-        FuelBody b = floorFuel.get(i);
-        if (b.z > 0.45) {
-          continue;
-        }
-        for (int r = 0; r < robotXs.length; r++) {
-          double dx = b.x - robotXs[r];
-          double dy = b.y - robotYs[r];
-          double distSq = dx * dx + dy * dy;
-          if (distSq < robotBumpRadiusSq) {
-            // Do not bumper-kick balls sitting in front of Darwin's deployed intake roller
-            if (r == 0 && egoIntakeDeployed) {
-              double lx = dx * Math.cos(egoHeadingRad) + dy * Math.sin(egoHeadingRad);
-              if (lx > 0.12) {
-                continue;
-              }
-            }
-            double dist = Math.sqrt(distSq);
-            double nx = dist > 1e-5 ? dx / dist : 1.0;
-            double ny = dist > 1e-5 ? dy / dist : 0.0;
-            double push = (robotBumpRadius - dist) + 0.005;
-            b.x += nx * push;
-            b.y += ny * push;
-            double relVn = (b.vx - robotVxs[r]) * nx + (b.vy - robotVys[r]) * ny;
-            if (relVn < 0.5) {
-              double kick = (0.65 - relVn) * 0.85;
-              b.vx += nx * kick;
-              b.vy += ny * kick;
-              fuelRobotBumpCount++;
-            }
-          }
-        }
-      }
-    }
   }
 
   /**
@@ -762,8 +524,7 @@ public final class RebuiltFieldSimulator {
       Translation2d egoPos,
       boolean blueHubActive,
       boolean redHubActive) {
-    releaseReadyHubReturns(simTimeSec);
-    stepHumanPlayerOutposts(simTimeSec);
+    arenaPhysics.releaseReadyChuteReturns(simTimeSec);
 
     for (SimAgent agent : agents) {
       agent.actionCooldownSec = Math.max(0.0, agent.actionCooldownSec - dtSec);
@@ -773,7 +534,8 @@ public final class RebuiltFieldSimulator {
       Translation2d goal;
 
       if (agent.defender) {
-        double clampX = Math.max(5.8, Math.min(10.8, egoPos.getX() + 1.1));
+        double minDefX = simTimeSec <= 20.0 ? 8.75 : 5.8;
+        double clampX = Math.max(minDefX, Math.min(10.8, egoPos.getX() + 1.1));
         double clampY = Math.max(1.1, Math.min(7.1, egoPos.getY()));
         goal = resolveStaticCollisions(new Translation2d(clampX, clampY), ROBOT_RADIUS_M + 0.08);
       } else if (myHubActive && agent.heldFuel >= Math.max(4, agent.capacity / 2)) {
@@ -792,7 +554,9 @@ public final class RebuiltFieldSimulator {
                   : findNearestFuelInXRange(agent.pos, 12.4, 15.9);
         }
         if (targetFuel == null) {
-          targetFuel = findNearestFuelInXRange(agent.pos, 5.2, 11.3);
+          double nMinX = (simTimeSec <= 20.0 && !isBlue) ? 8.74 : 5.2;
+          double nMaxX = (simTimeSec <= 20.0 && isBlue) ? 7.80 : 11.3;
+          targetFuel = findNearestFuelInXRange(agent.pos, nMinX, nMaxX);
         }
         if (targetFuel == null) {
           targetFuel = findNearestFuel(agent.pos);
@@ -818,7 +582,12 @@ public final class RebuiltFieldSimulator {
         Translation2d next =
             new Translation2d(
                 agent.pos.getX() + agent.vx * dtSec, agent.pos.getY() + agent.vy * dtSec);
-        agent.pos = resolveStaticCollisions(next, ROBOT_RADIUS_M);
+        Translation2d bounded = next;
+        if (simTimeSec <= 20.0) {
+          double ax = isBlue ? Math.min(7.82, bounded.getX()) : Math.max(8.72, bounded.getX());
+          bounded = new Translation2d(ax, bounded.getY());
+        }
+        agent.pos = resolveStaticCollisions(bounded, ROBOT_RADIUS_M);
       } else {
         agent.vx = 0.0;
         agent.vy = 0.0;
@@ -855,47 +624,10 @@ public final class RebuiltFieldSimulator {
     }
   }
 
-  private void releaseReadyHubReturns(double simTimeSec) {
-    while (!hubReturnQueue.isEmpty() && hubReturnQueue.peekFirst().releaseTimeSec() <= simTimeSec) {
-      HubReturnEntry entry = hubReturnQueue.removeFirst();
-      scatterCounter++;
-      double fracY = ((scatterCounter * 41) % 17) / 16.0;
-      double speedFrac = ((scatterCounter * 29) % 13) / 12.0;
-      double exitX = entry.blueHub() ? 5.38 : 11.16;
-      double exitY = 3.15 + fracY * 1.75;
-      double vx = (entry.blueHub() ? 1.0 : -1.0) * (1.85 + speedFrac * 1.25);
-      double vy = (fracY - 0.5) * 1.6;
-      double vz = -0.35;
-      floorFuel.add(new FuelBody(exitX, exitY, 0.85, vx, vy, vz));
-      totalHubReturnsReleased++;
-    }
-  }
-
-  private void stepHumanPlayerOutposts(double simTimeSec) {
-    if (blueOutpostReserve > 0
-        && (simTimeSec - lastBlueOutpostDropSec) >= OUTPOST_DROP_INTERVAL_SEC
-        && countFuelNear(BLUE_OUTPOST, 1.5) < 4) {
-      blueOutpostReserve--;
-      lastBlueOutpostDropSec = simTimeSec;
-      scatterCounter++;
-      double vy = ((scatterCounter % 5) - 2) * 0.22;
-      floorFuel.add(new FuelBody(0.65, 1.45, 0.88, 1.65, vy, -0.25));
-    }
-    if (redOutpostReserve > 0
-        && (simTimeSec - lastRedOutpostDropSec) >= OUTPOST_DROP_INTERVAL_SEC
-        && countFuelNear(RED_OUTPOST, 1.5) < 4) {
-      redOutpostReserve--;
-      lastRedOutpostDropSec = simTimeSec;
-      scatterCounter++;
-      double vy = ((scatterCounter % 5) - 2) * 0.22;
-      floorFuel.add(new FuelBody(15.89, 6.76, 0.88, -1.65, vy, -0.25));
-    }
-  }
-
   private int countFuelNear(Translation2d center, double radius) {
     int count = 0;
-    for (FuelBody b : floorFuel) {
-      if (Math.hypot(b.x - center.getX(), b.y - center.getY()) <= radius) {
+    for (Pose3d p : arenaPhysics.getPiecePoses()) {
+      if (Math.hypot(p.getX() - center.getX(), p.getY() - center.getY()) <= radius) {
         count++;
       }
     }
@@ -906,9 +638,9 @@ public final class RebuiltFieldSimulator {
     if (target == null) {
       return false;
     }
-    for (FuelBody b : floorFuel) {
-      if (b.z <= MAX_INTAKE_Z_M
-          && Math.hypot(b.x - target.getX(), b.y - target.getY()) <= radiusMeters) {
+    for (Pose3d p : arenaPhysics.getPiecePoses()) {
+      if (p.getZ() <= MAX_INTAKE_Z_M
+          && Math.hypot(p.getX() - target.getX(), p.getY() - target.getY()) <= radiusMeters) {
         return true;
       }
     }
@@ -926,12 +658,14 @@ public final class RebuiltFieldSimulator {
     double dirY = speed > 0.25 ? vy / speed : 0.0;
     Translation2d best = null;
     double bestScore = Double.POSITIVE_INFINITY;
-    for (FuelBody b : floorFuel) {
-      if (b.z > MAX_INTAKE_Z_M || b.x < minX || b.x > maxX) {
+    for (Pose3d p : arenaPhysics.getPiecePoses()) {
+      double x = p.getX();
+      double y = p.getY();
+      if (p.getZ() > MAX_INTAKE_Z_M || x < minX || x > maxX || isUnreachablePocket(x, y)) {
         continue;
       }
-      double dx = b.x - pos.getX();
-      double dy = b.y - pos.getY();
+      double dx = x - pos.getX();
+      double dy = y - pos.getY();
       double dist = Math.hypot(dx, dy);
       double headingPenalty = 0.0;
       if (speed > 0.25 && dist > 0.2) {
@@ -941,21 +675,17 @@ public final class RebuiltFieldSimulator {
       double score = dist + headingPenalty;
       if (score < bestScore) {
         bestScore = score;
-        best = b.xy();
+        best = new Translation2d(x, y);
       }
     }
     return best;
   }
 
   public List<GamePieceObservation6DoF> observeGamePieces(double timestampSec) {
-    List<GamePieceObservation6DoF> out = new ArrayList<>(floorFuel.size());
-    for (FuelBody b : floorFuel) {
-      out.add(
-          GamePieceObservation6DoF.field6DoF(
-              0,
-              new Pose3d(new Translation3d(b.x, b.y, b.z), new Rotation3d(b.roll, b.pitch, 0.0)),
-              0.95,
-              timestampSec));
+    Pose3d[] poses = arenaPhysics.getPiecePoses();
+    List<GamePieceObservation6DoF> out = new ArrayList<>(poses.length);
+    for (Pose3d pose : poses) {
+      out.add(GamePieceObservation6DoF.field6DoF(0, pose, 0.95, timestampSec));
     }
     return out;
   }
@@ -978,13 +708,13 @@ public final class RebuiltFieldSimulator {
   public static boolean isUnreachablePocket(double x, double y) {
     boolean behindBlueTower = x < 1.35 && y > 2.85 && y < 5.25;
     boolean behindRedTower = x > 15.19 && y > 2.85 && y < 5.25;
-    boolean tightCorner = (x < 0.18 || x > 16.36) && (y < 0.18 || y > 8.03);
+    boolean tightCorner = (x < 0.32 || x > 16.22) && (y < 0.32 || y > 7.89);
     return behindBlueTower || behindRedTower || tightCorner;
   }
 
   private void addFuelIfClear(Translation2d pt) {
     if (!isInsideAnyStaticObstacle(pt, 0.22)) {
-      floorFuel.add(new FuelBody(pt.getX(), pt.getY(), FUEL_RADIUS_M, 0.0, 0.0, 0.0));
+      arenaPhysics.spawnFloorPiece(pt);
     }
   }
 }

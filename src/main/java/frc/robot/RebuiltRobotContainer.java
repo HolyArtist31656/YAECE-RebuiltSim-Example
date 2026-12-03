@@ -138,6 +138,12 @@ public final class RebuiltRobotContainer {
   private final AttcCbfSafetyFilter attcCbfFilter;
   private final PolarAutoAlignController polarAlign;
   private final ShootOnTheMoveSolver sotmSolver;
+  private List<Translation2d> prevFloorFuelPositions = List.of();
+  private double prevFuelSampleTimeSec = -1.0;
+  private List<Translation2d> latestOtherRobotPositions = List.of();
+  private Translation2d clumpBlacklistedCenter = null;
+  private double clumpBlacklistUntilSec = -10.0;
+  private double clumpLockExpireSec = -10.0;
   private final YaeceInputRecorder inputRecorder;
   private final TacticalCycleArbiter cycleArbiter;
   private final ShuttleStrategyConfig shuttleConfig;
@@ -476,26 +482,48 @@ public final class RebuiltRobotContainer {
 
     boolean inAllianceShootZone =
         ourAlliance == AllianceSide.BLUE ? egoPos.getX() <= 4.0 : egoPos.getX() >= 12.54;
+    boolean lowWindow =
+        shift.secondsRemainingInWindow() <= 4.5 || shift.matchTimeRemainingSec() <= 4.5;
+    boolean activelySweepingNearbyFuel =
+        currentCycleIntent == EncounterIntent.GATHER
+            && lockedFuelTarget != null
+            && egoPos.getDistance(lockedFuelTarget) <= 2.5
+            && mechanism.getHeldFuelCount() < 6
+            && !lowWindow;
     boolean canShootOnTheMove =
         !rec.stowMechanisms()
             && rec.intent() != EncounterIntent.DEFEND_INTERCEPT
             && shift.ourHubActive()
             && mechanism.getHeldFuelCount() > 0
             && !latestHazardAutoTuck
+            && !activelySweepingNearbyFuel
             && inAllianceShootZone
             && egoPos.getDistance(ourHub) >= SOTM_MIN_RANGE_M
             && egoPos.getDistance(ourHub) <= SOTM_MAX_RANGE_M;
 
+    // 7. Continuous velocity command + YAPL soft-yield AttcCbfSafetyFilter
+    latestOtherRobotPositions = oppPositions;
+    double dx = activeTarget.getX() - egoPos.getX();
+    double dy = activeTarget.getY() - egoPos.getY();
+    double distToWp = Math.hypot(dx, dy);
+    double desiredSpeed =
+        distToWp > 0.10
+            ? Math.min(SimSwerveSubsystem.DARWIN_MAX_LINEAR_MPS, Math.max(1.8, distToWp * 3.8))
+            : 0.0;
+    double vxCmd = distToWp > 1e-4 ? (dx / distToWp) * desiredSpeed : 0.0;
+    double vyCmd = distToWp > 1e-4 ? (dy / distToWp) * desiredSpeed : 0.0;
+
+    List<AttcCbfSafetyFilter.AdversarialObstacle> cbfObstacles =
+        new ArrayList<>(oppPositions.size());
+    for (Translation2d opp : oppPositions) {
+      cbfObstacles.add(new AttcCbfSafetyFilter.AdversarialObstacle(opp, 0.0, 0.0, 0.42, 1.4, 0.04));
+    }
+    ChassisVelocities safeVel =
+        attcCbfFilter.filter(egoPos, new ChassisVelocities(vxCmd, vyCmd, 0.0), cbfObstacles);
+
+    // Compute heading AFTER CBF so front intake (+X) points along the actual travel vector
     OptionalDouble omegaOverride = OptionalDouble.empty();
-    Translation2d headingTarget =
-        (currentCycleIntent == EncounterIntent.GATHER
-                && lockedFuelTarget != null
-                && egoPos.getDistance(lockedFuelTarget) >= 0.45
-                && egoPos.getDistance(lockedFuelTarget) <= 2.2)
-            ? lockedFuelTarget
-            : activeTarget;
-    double desiredHeadingRad =
-        Math.atan2(headingTarget.getY() - egoPos.getY(), headingTarget.getX() - egoPos.getX());
+    double desiredHeadingRad = swerve.getPose2d().getRotation().getRadians();
     if (canShootOnTheMove || rec.intent() == EncounterIntent.SCORE) {
       ShootOnTheMoveSolver.SotmSolution sol =
           sotmSolver.solve(
@@ -509,33 +537,41 @@ public final class RebuiltRobotContainer {
       desiredHeadingRad = Math.atan2(ourHub.getY() - egoPos.getY(), ourHub.getX() - egoPos.getX());
     } else {
       latestSotm = Optional.empty();
+      double travelSpeed = Math.hypot(safeVel.vx, safeVel.vy);
+      if (travelSpeed >= 0.30) {
+        desiredHeadingRad = Math.atan2(safeVel.vy, safeVel.vx);
+        if (currentCycleIntent == EncounterIntent.GATHER && lockedFuelTarget != null) {
+          double distToFuel = egoPos.getDistance(lockedFuelTarget);
+          if (distToFuel >= 0.35 && distToFuel <= 1.25) {
+            double fuelBearing =
+                Math.atan2(
+                    lockedFuelTarget.getY() - egoPos.getY(),
+                    lockedFuelTarget.getX() - egoPos.getX());
+            double deltaAngle = wrapRadians(fuelBearing - desiredHeadingRad);
+            if (Math.abs(deltaAngle) <= Math.toRadians(50.0)) {
+              double blend = 0.65 * (1.25 - distToFuel) / (1.25 - 0.35);
+              desiredHeadingRad = wrapRadians(desiredHeadingRad + blend * deltaAngle);
+            }
+          }
+        }
+      } else if (currentCycleIntent == EncounterIntent.GATHER
+          && lockedFuelTarget != null
+          && egoPos.getDistance(lockedFuelTarget) >= 0.35
+          && egoPos.getDistance(lockedFuelTarget) <= 1.50) {
+        desiredHeadingRad =
+            Math.atan2(
+                lockedFuelTarget.getY() - egoPos.getY(), lockedFuelTarget.getX() - egoPos.getX());
+      }
     }
 
-    // 7. Continuous velocity command + YAPL soft-yield AttcCbfSafetyFilter
-    double dx = activeTarget.getX() - egoPos.getX();
-    double dy = activeTarget.getY() - egoPos.getY();
-    double distToWp = Math.hypot(dx, dy);
-    double desiredSpeed =
-        distToWp > 0.10
-            ? Math.min(SimSwerveSubsystem.DARWIN_MAX_LINEAR_MPS, Math.max(1.8, distToWp * 3.8))
-            : 0.0;
-    double vxCmd = distToWp > 1e-4 ? (dx / distToWp) * desiredSpeed : 0.0;
-    double vyCmd = distToWp > 1e-4 ? (dy / distToWp) * desiredSpeed : 0.0;
     double headingErr =
         wrapRadians(desiredHeadingRad - swerve.getPose2d().getRotation().getRadians());
-    double omegaCmd =
+    double rawOmegaCmd =
         omegaOverride.isPresent()
             ? headingErr * 5.0 + omegaOverride.getAsDouble()
-            : headingErr * 4.5;
-
-    List<AttcCbfSafetyFilter.AdversarialObstacle> cbfObstacles =
-        new ArrayList<>(oppPositions.size());
-    for (Translation2d opp : oppPositions) {
-      cbfObstacles.add(new AttcCbfSafetyFilter.AdversarialObstacle(opp, 0.0, 0.0, 0.42, 1.4, 0.04));
-    }
-    ChassisVelocities safeVel =
-        attcCbfFilter.filter(egoPos, new ChassisVelocities(vxCmd, vyCmd, omegaCmd), cbfObstacles);
-    swerve.stepVelocity(safeVel.vx, safeVel.vy, safeVel.omega, dtSec);
+            : headingErr * 6.0;
+    double omegaCmd = Math.max(-8.0, Math.min(8.0, rawOmegaCmd));
+    swerve.stepVelocity(safeVel.vx, safeVel.vy, omegaCmd, dtSec);
 
     // 8a. Directional multi-ball front roller intake guarded by YAECE MechanismSafetyConfig
     boolean robotBlockingFrontIntake =
@@ -877,32 +913,166 @@ public final class RebuiltRobotContainer {
   private Translation2d acquireOrHoldFuelTarget(
       Translation2d egoPos, double minX, double maxX, Translation2d fallback) {
     List<Translation2d> candidates = fieldSim.getFloorFuelPositionsInXRange(minX, maxX);
-    Optional<Translation2d> selected =
-        cycleArbiter.selectLockedTarget(
-            egoPos,
-            swerve.getVxFieldMps(),
-            swerve.getVyFieldMps(),
-            candidates,
-            simTimeSec,
-            RebuiltFieldSimulator.FIELD_LENGTH_M,
-            RebuiltFieldSimulator.FIELD_WIDTH_M);
-    if (selected.isEmpty() && fallback != null) {
-      List<Translation2d> wideCandidates =
-          fieldSim.getFloorFuelPositionsInXRange(
-              ourAlliance == AllianceSide.BLUE ? 0.05 : 6.3,
-              ourAlliance == AllianceSide.BLUE ? 10.2 : 16.49);
-      selected =
-          cycleArbiter.selectLockedTarget(
-              egoPos,
-              swerve.getVxFieldMps(),
-              swerve.getVyFieldMps(),
-              wideCandidates,
-              simTimeSec,
-              RebuiltFieldSimulator.FIELD_LENGTH_M,
-              RebuiltFieldSimulator.FIELD_WIDTH_M);
+    if (candidates.isEmpty() && fallback != null) {
+      double wideMinX = ourAlliance == AllianceSide.BLUE ? 0.05 : (simTimeSec <= 20.0 ? 8.39 : 6.3);
+      double wideMaxX =
+          ourAlliance == AllianceSide.BLUE ? (simTimeSec <= 20.0 ? 8.15 : 10.2) : 16.49;
+      candidates = fieldSim.getFloorFuelPositionsInXRange(wideMinX, wideMaxX);
     }
-    lockedFuelTarget = selected.orElse(null);
-    return selected.orElse(fallback);
+    if (candidates.isEmpty()) {
+      lockedFuelTarget = null;
+      return fallback;
+    }
+
+    // 1. Estimate per-ball velocity from previous tick & project forward under rolling friction
+    double sampleDt = (prevFuelSampleTimeSec >= 0.0) ? (simTimeSec - prevFuelSampleTimeSec) : 0.0;
+    boolean validDt = sampleDt > 1e-4 && sampleDt <= 0.25 && !prevFloorFuelPositions.isEmpty();
+    List<Translation2d> predicted = new ArrayList<>(candidates.size());
+    for (Translation2d pt : candidates) {
+      if (pt == null) {
+        continue;
+      }
+      boolean nearX = pt.getX() < 0.32 || pt.getX() > RebuiltFieldSimulator.FIELD_LENGTH_M - 0.32;
+      boolean nearY = pt.getY() < 0.32 || pt.getY() > RebuiltFieldSimulator.FIELD_WIDTH_M - 0.32;
+      if (nearX && nearY) {
+        continue;
+      }
+      if (clumpBlacklistedCenter != null
+          && simTimeSec < clumpBlacklistUntilSec
+          && pt.getDistance(clumpBlacklistedCenter) <= 0.90) {
+        continue;
+      }
+      double bvx = 0.0;
+      double bvy = 0.0;
+      if (validDt) {
+        Translation2d closestPrev = null;
+        double bestPrevDist = 0.40;
+        for (Translation2d prevPt : prevFloorFuelPositions) {
+          double d = pt.getDistance(prevPt);
+          if (d < bestPrevDist) {
+            bestPrevDist = d;
+            closestPrev = prevPt;
+          }
+        }
+        if (closestPrev != null) {
+          bvx = (pt.getX() - closestPrev.getX()) / sampleDt;
+          bvy = (pt.getY() - closestPrev.getY()) / sampleDt;
+          double spd = Math.hypot(bvx, bvy);
+          if (spd > 4.5) {
+            bvx *= 4.5 / spd;
+            bvy *= 4.5 / spd;
+          }
+        }
+      }
+      double bSpeed = Math.hypot(bvx, bvy);
+      double distNow = egoPos.getDistance(pt);
+      double tLead = bSpeed > 0.08 ? Math.min(1.25, Math.min(distNow / 3.8, bSpeed / 0.95)) : 0.0;
+      double decelFactor = bSpeed > 1e-4 ? (0.5 * 0.95 * tLead * tLead / bSpeed) : 0.0;
+      double predX =
+          Math.max(
+              0.20,
+              Math.min(
+                  RebuiltFieldSimulator.FIELD_LENGTH_M - 0.20,
+                  pt.getX() + bvx * tLead - bvx * decelFactor));
+      double predY =
+          Math.max(
+              0.20,
+              Math.min(
+                  RebuiltFieldSimulator.FIELD_WIDTH_M - 0.20,
+                  pt.getY() + bvy * tLead - bvy * decelFactor));
+      if (simTimeSec <= 20.0) {
+        predX = ourAlliance == AllianceSide.BLUE ? Math.min(8.15, predX) : Math.max(8.39, predX);
+      }
+      predicted.add(new Translation2d(predX, predY));
+    }
+    prevFloorFuelPositions = List.copyOf(candidates);
+    prevFuelSampleTimeSec = simTimeSec;
+
+    if (predicted.isEmpty()) {
+      lockedFuelTarget = null;
+      return fallback;
+    }
+
+    // 2. Track existing lock with 2.4 s timeout blacklisting
+    Translation2d trackedLock = null;
+    if (lockedFuelTarget != null) {
+      if (simTimeSec >= clumpLockExpireSec) {
+        clumpBlacklistedCenter = lockedFuelTarget;
+        clumpBlacklistUntilSec = simTimeSec + 8.0;
+        lockedFuelTarget = null;
+      } else {
+        double bestTrackDist = 0.95;
+        for (Translation2d p : predicted) {
+          double d = p.getDistance(lockedFuelTarget);
+          if (d <= bestTrackDist) {
+            bestTrackDist = d;
+            trackedLock = p;
+          }
+        }
+      }
+    }
+
+    // 3. Maximize expected FUEL/s = P_avail * min(clumpYield, remainingCapacity) / T_hat
+    int remCap = Math.max(1, mechanism.getMaxCapacity() - mechanism.getHeldFuelCount());
+    double egoVx = swerve.getVxFieldMps();
+    double egoVy = swerve.getVyFieldMps();
+    double egoSpeed = Math.hypot(egoVx, egoVy);
+    double dirX = egoSpeed > 0.25 ? egoVx / egoSpeed : 0.0;
+    double dirY = egoSpeed > 0.25 ? egoVy / egoSpeed : 0.0;
+
+    Translation2d bestTarget = null;
+    double bestUtility = -1.0;
+    for (int i = 0; i < predicted.size(); i++) {
+      Translation2d pi = predicted.get(i);
+      double rawYield = 1.0;
+      for (int j = 0; j < predicted.size(); j++) {
+        if (i == j) {
+          continue;
+        }
+        double dIJ = pi.getDistance(predicted.get(j));
+        if (dIJ < 1.35) {
+          rawYield += (1.0 - dIJ / 1.35);
+        }
+      }
+      double effYield = Math.min(rawYield, (double) remCap);
+      double egoDist = egoPos.getDistance(pi);
+
+      double availProb = 1.0;
+      for (Translation2d other : latestOtherRobotPositions) {
+        double otherDist = other.getDistance(pi);
+        if (otherDist < 2.2 && otherDist + 0.90 < egoDist) {
+          availProb = 0.35;
+          break;
+        }
+      }
+
+      double turnTime = 0.0;
+      if (egoSpeed > 0.25 && egoDist > 0.20) {
+        double dot =
+            ((pi.getX() - egoPos.getX()) * dirX + (pi.getY() - egoPos.getY()) * dirY) / egoDist;
+        turnTime = 0.5 * (1.0 - dot) * 0.55;
+      }
+
+      double tHat = (egoDist / 3.8) + turnTime + (0.22 * effYield) + 0.35;
+      double utility = (availProb * effYield) / tHat;
+      if (trackedLock != null && pi.getDistance(trackedLock) <= 0.35) {
+        utility *= 1.15;
+      }
+      if (utility > bestUtility) {
+        bestUtility = utility;
+        bestTarget = pi;
+      }
+    }
+
+    if (bestTarget != null) {
+      if (lockedFuelTarget == null || bestTarget.getDistance(lockedFuelTarget) > 0.95) {
+        clumpLockExpireSec = simTimeSec + 2.4;
+      }
+      lockedFuelTarget = bestTarget;
+      return bestTarget;
+    }
+    lockedFuelTarget = null;
+    return fallback;
   }
 
   private Translation2d findBlockingOpponent(

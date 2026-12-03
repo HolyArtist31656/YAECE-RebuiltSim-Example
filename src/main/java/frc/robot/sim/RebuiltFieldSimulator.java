@@ -241,6 +241,18 @@ public final class RebuiltFieldSimulator {
     }
   }
 
+  /** Removes all AI ghost agents for 1v1 head-to-head real-robot benchmarks. */
+  public void clearSimulatedAgents() {
+    agents.clear();
+  }
+
+  /** Steps only the shared 3D FUEL arena and Hub chute returns for real head-to-head robots. */
+  public void stepSharedArenaOnly(
+      double dtSec, double simTimeSec, List<GamePieceArenaPhysicsSim.RobotBodyState> realRobots) {
+    arenaPhysics.releaseReadyChuteReturns(simTimeSec);
+    arenaPhysics.step(dtSec, realRobots);
+  }
+
   public GamePieceArenaPhysicsSim getArenaPhysicsSim() {
     return arenaPhysics;
   }

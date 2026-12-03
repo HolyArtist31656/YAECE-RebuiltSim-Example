@@ -40,6 +40,10 @@ repositories {
     name = 'YACSPages'
     url = uri('https://holyartist31656.github.io/YACS/maven/releases/')
   }
+  maven {
+    name = 'PathPlanner'
+    url = uri('https://3015rangerrobotics.github.io/pathplannerlib/repo')
+  }
   mavenCentral()
 }
 
@@ -52,6 +56,7 @@ dependencies {
   implementation "yacsim:YACSim-core:${yacsimVersion}"
   implementation "yapl:yapl-core:${yaplVersion}"
   implementation "yapl:yapl-commands3:${yaplVersion}"
+  implementation 'com.pathplanner.lib:PathplannerLib-java:2027.0.0-alpha-4.1'
 
   implementation wpi.java.deps.wpilib()
   implementation "org.wpilib:commandsv3-java:${wpilibVersion}"

@@ -26,6 +26,7 @@ import org.wpilib.networktables.DoublePublisher;
 import org.wpilib.networktables.NetworkTable;
 import org.wpilib.networktables.NetworkTableInstance;
 import org.wpilib.networktables.StructArrayPublisher;
+import org.wpilib.networktables.StructPublisher;
 import yacsim.core.advantagescope.AdvantageScopeComponentBridge;
 import yacsim.core.physics.RobotBoundaryConfig;
 import yaece.bridges.TelemetryVerbosity;
@@ -149,6 +150,15 @@ public final class RebuiltRobotContainer {
   private final ShuttleStrategyConfig shuttleConfig;
   private final MechanismSafetyConfig mechanismSafety;
   private final RobotBoundaryConfig robotBoundary;
+  private final PlannerBackend plannerBackend;
+  private final PathPlannerAdStarBackend pathPlannerAdStar;
+  private final boolean sharedArenaMode;
+  private StructPublisher<Pose3d> robotPosePub = null;
+  private Translation2d externalOtherRobotPos = null;
+  private boolean lastIntakeDeployed = false;
+  private long totalReplanNanos = 0L;
+  private int totalReplans = 0;
+  private double totalDistanceTraveledMeters = 0.0;
 
   private StructArrayPublisher<Pose3d> plannedPathPub = null;
   private StructArrayPublisher<Pose3d> darwinComponentsPub = null;
@@ -193,7 +203,25 @@ public final class RebuiltRobotContainer {
 
   public RebuiltRobotContainer(
       AllianceSide ourAlliance, AllianceSide autoWinner, boolean enableNetworkTables) {
+    this(
+        ourAlliance,
+        autoWinner,
+        enableNetworkTables,
+        null,
+        PlannerBackend.YAPL_THETA_STAR_CBF,
+        null);
+  }
+
+  public RebuiltRobotContainer(
+      AllianceSide ourAlliance,
+      AllianceSide autoWinner,
+      boolean enableNetworkTables,
+      RebuiltFieldSimulator sharedFieldSim,
+      PlannerBackend plannerBackend,
+      String ntPrefix) {
     this.ourAlliance = ourAlliance;
+    this.plannerBackend = plannerBackend;
+    this.sharedArenaMode = sharedFieldSim != null;
     this.season = SeasonConfig.fromClasspathResource("/yaece/seasons/season_2026_rebuilt.json");
     ScoutingPriorRegistry priors = ScoutingPriorRegistry.fromJson(DEFAULT_SCOUTING_JSON);
     this.yaece =
@@ -204,30 +232,46 @@ public final class RebuiltRobotContainer {
             .build();
 
     if (enableNetworkTables) {
-      yaece.enableNetworkTablesConsole();
-      yaece.enableAdvantageScopeTelemetry(TelemetryVerbosity.FULL_ADVANTAGESCOPE);
-      NetworkTable telemetry = NetworkTableInstance.getDefault().getTable("yaece/telemetry");
-      this.plannedPathPub = telemetry.getStructArrayTopic("plannedPath", Pose3d.struct).publish();
-      this.hazardTuckPub = telemetry.getBooleanTopic("hazardAutoTuckActive").publish();
-      NetworkTable console = NetworkTableInstance.getDefault().getTable("yaece/console");
-      this.observedAlliancePub = console.getDoubleTopic("observedAllianceScore").publish();
-      this.opponentObservedPub = console.getDoubleTopic("opponentObservedScore").publish();
-      NetworkTable yacSimTable = NetworkTableInstance.getDefault().getTable("YACSim");
-      this.darwinComponentsPub =
-          yacSimTable.getStructArrayTopic("DarwinComponentPoses", Pose3d.struct).publish();
+      if (ntPrefix == null || "blue".equals(ntPrefix)) {
+        yaece.enableNetworkTablesConsole();
+        yaece.enableAdvantageScopeTelemetry(TelemetryVerbosity.FULL_ADVANTAGESCOPE);
+        NetworkTable telemetry = NetworkTableInstance.getDefault().getTable("yaece/telemetry");
+        this.plannedPathPub = telemetry.getStructArrayTopic("plannedPath", Pose3d.struct).publish();
+        this.hazardTuckPub = telemetry.getBooleanTopic("hazardAutoTuckActive").publish();
+        NetworkTable console = NetworkTableInstance.getDefault().getTable("yaece/console");
+        this.observedAlliancePub = console.getDoubleTopic("observedAllianceScore").publish();
+        this.opponentObservedPub = console.getDoubleTopic("opponentObservedScore").publish();
+        NetworkTable yacSimTable = NetworkTableInstance.getDefault().getTable("YACSim");
+        this.darwinComponentsPub =
+            yacSimTable.getStructArrayTopic("DarwinComponentPoses", Pose3d.struct).publish();
+        if ("blue".equals(ntPrefix)) {
+          this.robotPosePub = yacSimTable.getStructTopic("RobotPose3d", Pose3d.struct).publish();
+        }
+      } else {
+        NetworkTable redTel = NetworkTableInstance.getDefault().getTable("yaece/" + ntPrefix);
+        this.plannedPathPub = redTel.getStructArrayTopic("plannedPath", Pose3d.struct).publish();
+        this.hazardTuckPub = redTel.getBooleanTopic("hazardAutoTuckActive").publish();
+        NetworkTable yacSimTable = NetworkTableInstance.getDefault().getTable("YACSim");
+        this.robotPosePub =
+            yacSimTable.getStructTopic("RedPathPlannerPose3d", Pose3d.struct).publish();
+        this.darwinComponentsPub =
+            yacSimTable
+                .getStructArrayTopic("RedPathPlannerComponentPoses", Pose3d.struct)
+                .publish();
+      }
     }
 
     Pose2d startPose =
         ourAlliance == AllianceSide.BLUE
             ? new Pose2d(2.2, 4.0, new Rotation2d())
-            : new Pose2d(14.3, 4.0, Rotation2d.fromRadians(Math.PI));
+            : new Pose2d(14.34, 4.0, Rotation2d.fromRadians(Math.PI));
 
     this.swerve = new SimSwerveSubsystem(startPose);
     this.lastProgressPos = startPose.getTranslation();
     this.mechanism =
         new SimFuelMechanism(
             SimFuelMechanism.DARWIN_HOPPER_CAPACITY, SimFuelMechanism.DARWIN_AUTO_PRELOAD);
-    this.fieldSim = new RebuiltFieldSimulator(season);
+    this.fieldSim = sharedFieldSim != null ? sharedFieldSim : new RebuiltFieldSimulator(season);
     this.shiftSchedule = new RebuiltShiftSchedule(ourAlliance, autoWinner);
 
     this.hooks =
@@ -240,6 +284,10 @@ public final class RebuiltRobotContainer {
     this.diagnosticReport = YaeceDiagnostic.generateReport(season, yaece, hooks);
     this.yaplNavGrid = buildStaticNavGrid(season);
     this.yaplPathfinder = new BitSetThetaStarPathfinder(yaplNavGrid);
+    this.pathPlannerAdStar =
+        plannerBackend == PlannerBackend.PATHPLANNER_LOCAL_ADSTAR
+            ? new PathPlannerAdStarBackend(season)
+            : null;
     this.dynamicAvoidanceConfig = DynamicAvoidanceConfig.defaults();
     this.attcCbfFilter =
         AttcCbfSafetyFilter.softYieldDefaults(SimSwerveSubsystem.DARWIN_MAX_LINEAR_MPS);
@@ -309,6 +357,11 @@ public final class RebuiltRobotContainer {
         .named("YAECE Set Defense Strategy");
   }
 
+  public TacticalRecommendation stepPeriodicWithOpponent(double dtSec, Translation2d otherPos) {
+    this.externalOtherRobotPos = otherPos;
+    return stepPeriodic(dtSec);
+  }
+
   public TacticalRecommendation stepPeriodic(double dtSec) {
     simTimeSec += dtSec;
     mechanism.tickCooldown(dtSec);
@@ -324,8 +377,10 @@ public final class RebuiltRobotContainer {
     }
 
     // 1. Step fast game-playing allies & opponents, Hub returns, and Outpost drops
-    fieldSim.stepAgents(
-        dtSec, simTimeSec, swerve.getPose2d().getTranslation(), blueHubActive, redHubActive);
+    if (!sharedArenaMode) {
+      fieldSim.stepAgents(
+          dtSec, simTimeSec, swerve.getPose2d().getTranslation(), blueHubActive, redHubActive);
+    }
     List<GamePieceObservation6DoF> pieces = fieldSim.observeGamePieces(simTimeSec);
     List<RobotObservation> robots = fieldSim.observeOtherRobots(simTimeSec, simTimeSec);
     yaece.updateEgoPose(swerve.getPose3d(), simTimeSec);
@@ -382,7 +437,10 @@ public final class RebuiltRobotContainer {
         fieldSim.resolveStaticCollisions(rawGoal, RebuiltFieldSimulator.ROBOT_RADIUS_M + 0.14);
 
     // 5. Anti-ping-pong progress watchdog + YAPL NavGrid Theta* alternate-path replanning
-    List<Translation2d> oppPositions = fieldSim.getAllOtherRobotPositions();
+    List<Translation2d> oppPositions =
+        sharedArenaMode
+            ? (externalOtherRobotPos != null ? List.of(externalOtherRobotPos) : List.of())
+            : fieldSim.getAllOtherRobotPositions();
     if ((simTimeSec - lastProgressCheckSec) >= dynamicAvoidanceConfig.stuckWindowSec()) {
       double moved = egoPos.getDistance(lastProgressPos);
       if (moved < dynamicAvoidanceConfig.minProgressMeters()
@@ -445,7 +503,14 @@ public final class RebuiltRobotContainer {
         alternatePathReplans++;
       }
 
-      List<Translation2d> planned = planObstacleSafePath(safeStart, goalPos);
+      long replanStartNs = System.nanoTime();
+      List<Translation2d> planned =
+          plannerBackend == PlannerBackend.PATHPLANNER_LOCAL_ADSTAR
+              ? pathPlannerAdStar.plan(
+                  safeStart, goalPos, dynamicAgents, dynamicAvoidanceConfig.robotInflationMeters())
+              : planObstacleSafePath(safeStart, goalPos);
+      totalReplanNanos += (System.nanoTime() - replanStartNs);
+      totalReplans++;
       latestPathWaypoints = planned;
       activeWaypointIdx = Math.min(1, Math.max(0, planned.size() - 1));
       lastReplanSec = simTimeSec;
@@ -520,7 +585,9 @@ public final class RebuiltRobotContainer {
       cbfObstacles.add(new AttcCbfSafetyFilter.AdversarialObstacle(opp, 0.0, 0.0, 0.42, 1.4, 0.04));
     }
     ChassisVelocities safeVel =
-        attcCbfFilter.filter(egoPos, new ChassisVelocities(vxCmd, vyCmd, 0.0), cbfObstacles);
+        plannerBackend == PlannerBackend.PATHPLANNER_LOCAL_ADSTAR
+            ? new ChassisVelocities(vxCmd, vyCmd, 0.0)
+            : attcCbfFilter.filter(egoPos, new ChassisVelocities(vxCmd, vyCmd, 0.0), cbfObstacles);
 
     // Compute heading AFTER CBF so front intake (+X) points along the actual travel vector
     OptionalDouble omegaOverride = OptionalDouble.empty();
@@ -592,14 +659,18 @@ public final class RebuiltRobotContainer {
     }
 
     // Enforce hard 6-robot rigid-body separation, rotated-bumper wall clamping, and 3D FUEL physics
+    lastIntakeDeployed = intakeDeployed;
     Translation2d resolvedEgo =
-        fieldSim.resolveAllRobotCollisions(
-            swerve.getPose2d().getTranslation(),
-            swerve.getPose2d().getRotation().getRadians(),
-            intakeDeployed,
-            swerve.getVxFieldMps(),
-            swerve.getVyFieldMps(),
-            dtSec);
+        sharedArenaMode
+            ? fieldSim.resolveStaticCollisions(
+                swerve.getPose2d().getTranslation(), RebuiltFieldSimulator.ROBOT_RADIUS_M)
+            : fieldSim.resolveAllRobotCollisions(
+                swerve.getPose2d().getTranslation(),
+                swerve.getPose2d().getRotation().getRadians(),
+                intakeDeployed,
+                swerve.getVxFieldMps(),
+                swerve.getVyFieldMps(),
+                dtSec);
     if (simTimeSec <= 20.0) {
       double autoX =
           ourAlliance == AllianceSide.BLUE
@@ -619,7 +690,11 @@ public final class RebuiltRobotContainer {
     resolvedEgo =
         robotBoundary.clampInsideWalls(
             resolvedEgo, swerve.getPose2d().getRotation().getRadians(), liveIntakeExtM);
+    totalDistanceTraveledMeters += egoPos.getDistance(resolvedEgo);
     swerve.setPosition(resolvedEgo, liveIntakeExtM);
+    if (robotPosePub != null) {
+      robotPosePub.set(swerve.getPose3d());
+    }
 
     Pose2d driveWaypoint = new Pose2d(activeTarget, Rotation2d.fromRadians(desiredHeadingRad));
     double cgExtension = (mechanism.isStowed() || latestHazardAutoTuck) ? 0.0 : 0.25;
@@ -1218,5 +1293,29 @@ public final class RebuiltRobotContainer {
 
   public SeasonConfig getSeason() {
     return season;
+  }
+
+  public PlannerBackend getPlannerBackend() {
+    return plannerBackend;
+  }
+
+  public int getTotalReplans() {
+    return totalReplans;
+  }
+
+  public double getAvgReplanMicros() {
+    return totalReplans == 0 ? 0.0 : (totalReplanNanos / 1000.0) / totalReplans;
+  }
+
+  public double getTotalDistanceTraveledMeters() {
+    return totalDistanceTraveledMeters;
+  }
+
+  public boolean isLastIntakeDeployed() {
+    return lastIntakeDeployed;
+  }
+
+  public double getLiveIntakeExtensionMeters() {
+    return 0.30 * Math.max(0.0, 1.0 - darwinIntakeAngleRad / Math.toRadians(147.5));
   }
 }

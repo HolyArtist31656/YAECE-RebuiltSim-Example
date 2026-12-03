@@ -35,6 +35,7 @@ public final class RebuiltSimRunner {
     boolean nt4 = false;
     boolean exportReplay = false;
     boolean enableYacSim = false;
+    boolean autoHeadToHead = false;
     Path urdfPath = null;
     for (int i = 0; i < args.length; i++) {
       String arg = args[i];
@@ -43,6 +44,8 @@ public final class RebuiltSimRunner {
       } else if ("--nt4".equalsIgnoreCase(arg)) {
         nt4 = true;
         enableYacSim = true;
+      } else if ("--auto-h2h".equalsIgnoreCase(arg)) {
+        autoHeadToHead = true;
       } else if ("--yacsim".equalsIgnoreCase(arg)) {
         enableYacSim = true;
       } else if ("--record-replay".equalsIgnoreCase(arg)) {
@@ -72,6 +75,11 @@ public final class RebuiltSimRunner {
       System.out.println(
           "[NT4] AdvantageScope server listening on 127.0.0.1:5810 (waiting 3s for client...)");
       Thread.sleep(3000L);
+    }
+
+    if (autoHeadToHead) {
+      AutoHeadToHeadRunner.run(nt4, realtime);
+      return;
     }
 
     Path deployDir = Path.of("src", "main", "deploy");

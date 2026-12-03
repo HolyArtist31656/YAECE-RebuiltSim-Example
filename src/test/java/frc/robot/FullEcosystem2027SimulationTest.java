@@ -4,40 +4,37 @@
 package frc.robot;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import yaece.season.AllianceSide;
-import yapl.core.config.YaplConfigDriftChecker;
 import yapl.core.config.YaplUniversalConfig;
+import yapl.core.trajectory.YaplPath;
+import yapl.core.trajectory.YaplPathImporter;
 
 /**
- * End-to-end simulation and configuration parity tests exercising 6328 Darwin's universal config,
- * conserved REBUILT FUEL flow (Neutral start, shuttling, Hub chute returns), 6-robot rigid-body
- * separation, zero Hub penetrations, active Shoot-on-the-Move, and the 160-second RebuiltSimRunner.
+ * End-to-end simulation and standalone YAPL tests exercising 6328 Darwin's universal config,
+ * generic path import, conserved REBUILT FUEL flow, 6-robot rigid-body separation, active
+ * Shoot-on-the-Move, and the 160-second RebuiltSimRunner.
  */
 class FullEcosystem2027SimulationTest {
 
   @Test
-  void deployConfigsMatchDarwinUniversalConfigWithOverridesAndFullShowcasePasses()
-      throws Exception {
+  void standaloneYaplShowcaseAndGenericPathImportPass() throws Exception {
     Path deployDir = Path.of("src", "main", "deploy");
     FullEcosystem2027Coordinator.EcosystemSummary summary =
         FullEcosystem2027Coordinator.runShowcase(deployDir);
 
     assertTrue(summary.yagslImportedFieldCount() >= 5);
     assertTrue(summary.configComplete());
-    assertTrue(summary.deployConfigsInSync(), "deploy/ GUI configs must match Darwin config");
-    assertEquals(3.6, summary.pathPlannerEffectiveMaxVelMps(), 1e-6);
-    assertEquals(3.8, summary.blineEffectiveMaxVelMps(), 1e-6);
-    assertEquals(68.5, summary.choreoEffectiveMassKg(), 1e-6);
-    assertEquals(4.0, summary.yaplEffectiveMaxVelMps(), 1e-6);
+    assertTrue(summary.yaplConfigJsonValid());
+    assertEquals(4.2, summary.yaplEffectiveMaxVelMps(), 1e-6);
+    assertEquals(2, summary.importedWaypointCount());
+    assertTrue(summary.centerRedRoundTripExact());
     assertEquals(
         List.of("deployIntake", "aimTurret", "spinUpShooter", "fireFuel"),
         summary.firedPathEvents());
@@ -47,45 +44,19 @@ class FullEcosystem2027SimulationTest {
   }
 
   @Test
-  void driftedGuiFilesAcrossPathPlannerBLineAndChoreoAreDetectedAndAutoFixed(
-      @TempDir Path tempDeploy) throws Exception {
+  void universalConfigWritesYaplStudioJsonAndImportsGenericPaths(@TempDir Path tempDeploy)
+      throws Exception {
     Path realDeploy = Path.of("src", "main", "deploy");
     YaplUniversalConfig config = FullEcosystem2027Coordinator.buildUniversalConfig(realDeploy);
+    Path outFile = tempDeploy.resolve("yapl/yapl_config.json");
+    config.writeYaplConfig(outFile);
+    assertTrue(Files.exists(outFile));
+    assertTrue(Files.readString(outFile).contains("bumperLengthMeters"));
 
-    Path pp = tempDeploy.resolve("pathplanner").resolve("settings.json");
-    Files.createDirectories(pp.getParent());
-    Files.writeString(
-        pp,
-        "{\"defaultMaxVel\": 9.9, \"pathFolders\": [\"Rebuilt2027Autos\"]}",
-        StandardCharsets.UTF_8);
-
-    Path blineCfg = tempDeploy.resolve("autos").resolve("config.json");
-    Path blineProj = tempDeploy.resolve("autos").resolve("project.json");
-    Files.createDirectories(blineCfg.getParent());
-    Files.writeString(
-        blineCfg,
-        "{\"kinematic_constraints\": {\"default_max_velocity_meters_per_sec\": 9.9}}",
-        StandardCharsets.UTF_8);
-    Files.writeString(
-        blineProj,
-        "{\"path_groups\": [\"CenterHubCycle\"], \"robot\": {\"robot_length_meters\": 0.5}}",
-        StandardCharsets.UTF_8);
-
-    Path chor = tempDeploy.resolve("choreo").resolve("Rebuilt2027.chor");
-    Files.createDirectories(chor.getParent());
-    Files.writeString(
-        chor,
-        "{\"variables\": {\"poses\": {}}, \"config\": {\"mass\": {\"exp\": \"99.0 kg\", \"val\": 99.0}}}",
-        StandardCharsets.UTF_8);
-
-    assertFalse(YaplConfigDriftChecker.verifyDeployDirectory(config, tempDeploy).inSync());
-
-    List<Path> fixed = YaplConfigDriftChecker.syncDeployDirectory(config, tempDeploy);
-    assertEquals(4, fixed.size());
-    assertTrue(YaplConfigDriftChecker.verifyDeployDirectory(config, tempDeploy).inSync());
-    assertTrue(Files.readString(pp).contains("Rebuilt2027Autos"));
-    assertTrue(Files.readString(blineProj).contains("CenterHubCycle"));
-    assertTrue(Files.readString(chor).contains("variables"));
+    YaplPath path =
+        YaplPathImporter.importPathJson("[[1.0, 2.0, 0.0], [5.0, 2.0, 0.0]]", "Sprint");
+    assertEquals(2, path.waypoints().size());
+    assertTrue(path.totalTimeSeconds() > 0.0);
   }
 
   @Test

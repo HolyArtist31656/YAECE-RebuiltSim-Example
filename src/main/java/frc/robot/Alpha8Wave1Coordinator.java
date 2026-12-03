@@ -16,23 +16,24 @@ import yaece.scouting.RobotCapabilityProfile;
 import yaece.scouting.TbaEventCache;
 import yaece.world.DisabledRobotDetector;
 import yaece.world.TrackedRobotHealthStatus;
-import yapl.core.config.ChoreoConfigSync;
-import yapl.core.config.PathPlannerConfigSync;
 import yapl.core.config.YaplRobotPhysicalSpec;
+import yapl.core.config.YaplUniversalConfig;
 import yapl.core.nav.DisabledRobotObstaclePromoter;
 import yapl.core.nav.NavGrid;
+import yapl.core.trajectory.YaplPath;
+import yapl.core.trajectory.YaplPathImporter;
 
 /**
- * End-to-end Wave 1 (alpha8) integration coordinator exercising YACS CAD mass extraction, YAPL
- * PathPlanner/Choreo config sync, YAECE offline TBA/Statbotics Empirical Bayes priors, capability
- * profiles, simulated mid-match disconnect FDD, and YAPL static obstacle promotion.
+ * End-to-end Wave 1 integration coordinator exercising YACS CAD mass extraction, standalone YAPL
+ * config export and generic path import, YAECE offline TBA/Statbotics Empirical Bayes priors,
+ * capability profiles, simulated mid-match disconnect FDD, and YAPL static obstacle promotion.
  */
 public final class Alpha8Wave1Coordinator {
 
   /** Immutable summary of the Wave 1 cross-library verification run. */
   public record Wave1Summary(
-      boolean pathPlannerInSync,
-      boolean choreoInSync,
+      boolean yaplConfigValid,
+      boolean genericPathImported,
       int resolvedOpponentCount,
       double shrunkenOpponentEpa,
       TrackedRobotHealthStatus detectedStatus,
@@ -41,13 +42,7 @@ public final class Alpha8Wave1Coordinator {
 
   private Alpha8Wave1Coordinator() {}
 
-  /**
-   * Executes the full Wave 1 cross-library pipeline deterministically.
-   *
-   * @return verification summary across YACS, YAPL, and YAECE
-   */
   public static Wave1Summary runEndToEndVerification() {
-    // 1. Extract composite mass/MOI from YACS CAD properties -> seed YAPL single-source spec
     CadPhysicalSpecExtractor.ExtractedRobotMassSpec massSpec =
         CadPhysicalSpecExtractor.combine(
             List.of(
@@ -83,16 +78,24 @@ public final class Alpha8Wave1Coordinator {
             540.0,
             720.0);
 
-    String ppJson = PathPlannerConfigSync.mergeSettingsJson(null, physicalSpec);
-    String chorJson = ChoreoConfigSync.mergeChorJson(null, physicalSpec);
-    boolean ppOk = PathPlannerConfigSync.isSettingsInSync(ppJson, physicalSpec);
-    boolean chorOk = ChoreoConfigSync.isChorInSync(chorJson, physicalSpec);
+    YaplUniversalConfig config =
+        YaplUniversalConfig.builder()
+            .fromPhysicalSpec(physicalSpec)
+            .maxLinearVelocityMps(4.5)
+            .maxLinearAccelerationMps2(10.0)
+            .maxAngularVelocityDegPerSec(540.0)
+            .maxAngularAccelerationDegPerSec2(720.0)
+            .build();
+    boolean configOk = config.toYaplConfigJson().contains("robotLengthMeters");
 
-    // 2. Load offline TBA/Statbotics event cache -> blend scouting via Empirical Bayes
+    YaplPath importedPath =
+        YaplPathImporter.importPathJson("[[1.5, 4.0, 0.0], [5.5, 4.0, 0.0]]", "Wave1Sprint");
+    boolean pathOk = importedPath.waypoints().size() == 2 && importedPath.totalTimeSeconds() > 0.0;
+
     String cacheJson =
-        "{\"eventKey\":\"2027mndu\",\"seasonYear\":2027,\"matches\":[{\"matchNumber\":1,"
-            + "\"redTeams\":[2181,254,1678],\"blueTeams\":[6328,2056,1114]}],"
-            + "\"statboticsPriors\":[{\"teamNumber\":6328,\"epaTotal\":64.0,\"climbSuccessRate\":0.9}]}";
+        "{"eventKey":"2027mndu","seasonYear":2027,"matches":[{"matchNumber":1,"
+            + ""redTeams":[2181,254,1678],"blueTeams":[6328,2056,1114]}],"
+            + ""statboticsPriors":[{"teamNumber":6328,"epaTotal":64.0,"climbSuccessRate":0.9}]}";
     TbaEventCache cache = TbaEventCache.fromJson(cacheJson);
     MatchRoster roster = cache.rosterForMatch(1, 2181).orElseThrow();
     double priorEpa = cache.priorForTeam(6328).orElseThrow().epaTotal();
@@ -102,7 +105,6 @@ public final class Alpha8Wave1Coordinator {
     RobotCapabilityProfile oppProfile =
         new RobotCapabilityProfile(6328, 2, 3.0, 4.9, 6.5, 0.35, 0.25, 0.4, true, 0.6, 4.0, 0.9);
 
-    // 3. Simulate disconnect in YACS -> detect in YAECE -> promote obstacle in YAPL
     SimulatedRobotFaultModel faultSim =
         new SimulatedRobotFaultModel(
             new Pose2d(6.0, 4.0, new Rotation2d()), 1.0, Double.POSITIVE_INFINITY, 5.0);
@@ -128,8 +130,8 @@ public final class Alpha8Wave1Coordinator {
         navGrid.isBlocked(navGrid.worldToCol(lastPose.getX()), navGrid.worldToRow(lastPose.getY()));
 
     return new Wave1Summary(
-        ppOk,
-        chorOk,
+        configOk,
+        pathOk,
         roster.opponentTeamNumbers().size(),
         shrunkenEpa,
         status,

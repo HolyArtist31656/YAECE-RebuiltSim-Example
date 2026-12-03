@@ -14,8 +14,8 @@ class Alpha8Wave1IntegrationTest {
   @Test
   void wave1PipelineIntegratesYacsYaplAndYaeceEndToEnd() {
     Alpha8Wave1Coordinator.Wave1Summary summary = Alpha8Wave1Coordinator.runEndToEndVerification();
-    assertTrue(summary.pathPlannerInSync());
-    assertTrue(summary.choreoInSync());
+    assertTrue(summary.yaplConfigValid());
+    assertTrue(summary.genericPathImported());
     assertEquals(3, summary.resolvedOpponentCount());
     assertTrue(summary.shrunkenOpponentEpa() > 64.0 && summary.shrunkenOpponentEpa() < 72.0);
     assertEquals(TrackedRobotHealthStatus.DISCONNECTED_AUTO, summary.detectedStatus());

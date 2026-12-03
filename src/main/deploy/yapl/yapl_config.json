@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "source": "YAGSL",
+  "bumperLengthMeters": 0.88,
+  "bumperWidthMeters": 0.88,
+  "robotLengthMeters": 0.88,
+  "robotWidthMeters": 0.88,
+  "robotMassKg": 58.0,
+  "robotMoiKgM2": 6.2,
+  "maxLinearVelocityMps": 4.2,
+  "maxLinearAccelerationMps2": 10.0,
+  "maxAngularVelocityRadPerSec": 9.424778,
+  "maxAngularAccelerationRadPerSec2": 12.566371,
+  "wheelCof": 1.2,
+  "driveWheelRadiusMeters": 0.0508,
+  "driveGearing": 6.12
+}

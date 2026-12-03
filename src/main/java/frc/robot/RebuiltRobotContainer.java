@@ -387,7 +387,7 @@ public final class RebuiltRobotContainer {
       double moved = egoPos.getDistance(lastProgressPos);
       if (moved < dynamicAvoidanceConfig.minProgressMeters()
           && egoPos.getDistance(goalPos) > 0.70
-          && rec.intent() != EncounterIntent.HOLD_STAGE
+          && currentCycleIntent != EncounterIntent.HOLD_STAGE
           && !canShootOnTheMoveNow(rec, shift, egoPos, ourHub)) {
         committedBypassSide = committedBypassSide >= 0 ? -1 : 1;
         bypassLockUntilSec = simTimeSec + BYPASS_COMMIT_SEC;
@@ -525,7 +525,7 @@ public final class RebuiltRobotContainer {
     // Compute heading AFTER CBF so front intake (+X) points along the actual travel vector
     OptionalDouble omegaOverride = OptionalDouble.empty();
     double desiredHeadingRad = swerve.getPose2d().getRotation().getRadians();
-    if (canShootOnTheMove || rec.intent() == EncounterIntent.SCORE) {
+    if (canShootOnTheMove || (currentCycleIntent == EncounterIntent.SCORE && inAllianceShootZone)) {
       ShootOnTheMoveSolver.SotmSolution sol =
           sotmSolver.solve(
               swerve.getPose2d(),
@@ -570,8 +570,8 @@ public final class RebuiltRobotContainer {
     double rawOmegaCmd =
         omegaOverride.isPresent()
             ? headingErr * 5.0 + omegaOverride.getAsDouble()
-            : headingErr * 6.0;
-    double omegaCmd = Math.max(-8.0, Math.min(8.0, rawOmegaCmd));
+            : headingErr * 8.5;
+    double omegaCmd = Math.max(-10.0, Math.min(10.0, rawOmegaCmd));
     swerve.stepVelocity(safeVel.vx, safeVel.vy, omegaCmd, dtSec);
 
     // 8a. Directional multi-ball front roller intake guarded by YAECE MechanismSafetyConfig

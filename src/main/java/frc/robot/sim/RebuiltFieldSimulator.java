@@ -232,8 +232,9 @@ public final class RebuiltFieldSimulator {
       scatterCounter++;
       double fracX = ((scatterCounter * 37) % 19) / 18.0;
       double fracY = ((scatterCounter * 53) % 23) / 22.0;
-      double targetX = toBlueAlliance ? (1.85 + fracX * 1.65) : (13.04 + fracX * 1.65);
-      double targetY = 1.65 + fracY * 4.90;
+      boolean northTrench = launchPos.getY() >= 4.03;
+      double targetX = toBlueAlliance ? (2.35 + fracX * 1.20) : (12.99 + fracX * 1.20);
+      double targetY = northTrench ? (6.85 + fracY * 0.65) : (0.70 + fracY * 0.65);
       Translation2d landing = resolveStaticCollisions(new Translation2d(targetX, targetY), 0.30);
       arenaPhysics.launchParabolicArc(launchPos, 0.56, landing);
       totalFuelShuttled++;

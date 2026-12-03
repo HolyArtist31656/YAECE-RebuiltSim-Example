@@ -244,9 +244,11 @@ public final class RebuiltRobotContainer {
         maxX = Math.max(maxX, pt.getX());
         maxY = Math.max(maxY, pt.getY());
       }
-      grid.addStaticRect(minX, minY, maxX, maxY, RebuiltFieldSimulator.ROBOT_RADIUS_M + 0.10);
+      grid.addStaticRect(minX, minY, maxX, maxY, 0.36);
     }
-    grid.sealNarrowGaps(0.90);
+    // Seal narrow pockets behind Blue & Red Towers without blocking Ramp/Trench lanes
+    grid.addStaticRect(0.0, 3.05, 1.15, 5.05, 0.32);
+    grid.addStaticRect(15.39, 3.05, 16.54, 5.05, 0.32);
     return grid;
   }
 
@@ -342,12 +344,24 @@ public final class RebuiltRobotContainer {
             minGatherX,
             maxGatherX);
 
+    boolean inAllianceShootZone =
+        ourAlliance == AllianceSide.BLUE ? egoPos.getX() <= 4.0 : egoPos.getX() >= 12.54;
+    boolean inDefenseMode =
+        rec.intent() == EncounterIntent.DEFEND_INTERCEPT
+            || rec.intent() == EncounterIntent.DEFEND_PIN_RETREAT;
+
     Translation2d rawGoal;
     boolean holdAtGoal = false;
-    if (cycleIntent == EncounterIntent.SCORE) {
+    if (inDefenseMode) {
+      rawGoal = rec.targetPose3d().toPose2d().getTranslation();
+    } else if (cycleIntent == EncounterIntent.SCORE) {
       double shootX = ourAlliance == AllianceSide.BLUE ? 2.4 : 14.1;
-      rawGoal = new Translation2d(shootX, Math.max(1.5, Math.min(6.7, egoPos.getY())));
-      holdAtGoal = egoPos.getDistance(hub) <= SOTM_MAX_RANGE_M;
+      double clampedY = Math.max(1.5, Math.min(6.7, egoPos.getY()));
+      if (!inAllianceShootZone && clampedY > 3.1 && clampedY < 5.0) {
+        clampedY = egoPos.getY() >= 4.03 ? 5.6 : 2.5;
+      }
+      rawGoal = new Translation2d(shootX, clampedY);
+      holdAtGoal = inAllianceShootZone && egoPos.getDistance(rawGoal) <= 0.45;
     } else if (lockedFuel.isPresent()) {
       rawGoal =
           cycleArbiter.offsetWallHuggingTarget(lockedFuel.get(), FIELD_LENGTH_M, FIELD_WIDTH_M);
@@ -370,11 +384,25 @@ public final class RebuiltRobotContainer {
     ChassisVelocities safeTrans =
         pathFollower.computeVelocity(egoPos, safeGoal, otherRobots, simTimeSec, holdAtGoal);
 
-    // 3. Travel-aligned intake + SOTM heading via YAECE EncounterHeadingController
+    // 3. Hazard tuck + travel-aligned intake + Alliance-Zone-gated SOTM heading
+    latestHazardAutoTuck =
+        HazardAutoTuck.shouldAutoStow(
+            egoPos,
+            swerve.getVxFieldMps(),
+            swerve.getVyFieldMps(),
+            season,
+            ourAlliance,
+            shift.period(),
+            shift.matchTimeRemainingSec(),
+            1.1);
+
     double distToHub = egoPos.getDistance(hub);
     boolean canShootOnTheMove =
         shift.ourHubActive()
             && !rec.stowMechanisms()
+            && !latestHazardAutoTuck
+            && !inDefenseMode
+            && inAllianceShootZone
             && held > 0
             && distToHub >= SOTM_MIN_RANGE_M
             && distToHub <= SOTM_MAX_RANGE_M;
@@ -393,17 +421,6 @@ public final class RebuiltRobotContainer {
             lockedFuel.orElse(null),
             sotmSolver);
     latestSotm = headingCmd.sotmSolution();
-
-    latestHazardAutoTuck =
-        HazardAutoTuck.shouldAutoStow(
-            egoPos,
-            swerve.getVxFieldMps(),
-            swerve.getVyFieldMps(),
-            season,
-            ourAlliance,
-            shift.period(),
-            shift.matchTimeRemainingSec(),
-            1.1);
     if (rec.stowMechanisms() || latestHazardAutoTuck) {
       mechanism.stow();
     } else {
@@ -417,7 +434,8 @@ public final class RebuiltRobotContainer {
         !rec.stowMechanisms()
             && !latestHazardAutoTuck
             && !isAnotherRobotInFrontOfIntake(swerve.getPose2d(), otherRobots)
-            && cycleIntent == EncounterIntent.GATHER
+            && !inDefenseMode
+            && (cycleIntent == EncounterIntent.GATHER || cycleIntent == EncounterIntent.SHUTTLE)
             && mechanism.canIntakeMore();
     if (intakeDeployed) {
       int room = capacity - mechanism.getHeldFuelCount();
@@ -464,17 +482,20 @@ public final class RebuiltRobotContainer {
     // 6. Active SOTM firing + inactive-shift shuttling
     Pose2d postPose = swerve.getPose2d();
     Translation2d postPos = postPose.getTranslation();
+    boolean inAllianceShootZonePost =
+        ourAlliance == AllianceSide.BLUE ? postPos.getX() <= 4.0 : postPos.getX() >= 12.54;
     boolean canShuttleNow =
         !shift.ourHubActive()
             && shift.secondsRemainingInWindow() > 6.5
             && !rec.stowMechanisms()
+            && !inDefenseMode
             && !latestHazardAutoTuck
             && mechanism.getHeldFuelCount() > 0
             && postPos.getX() >= 5.2
             && postPos.getX() <= 11.3;
 
     boolean firedOrShuttled = false;
-    if (canShootOnTheMove && mechanism.tryShootOne()) {
+    if (canShootOnTheMove && inAllianceShootZonePost && mechanism.tryShootOne()) {
       String siteId =
           rec.intent() == EncounterIntent.SCORE
                   && rec.targetId() != null

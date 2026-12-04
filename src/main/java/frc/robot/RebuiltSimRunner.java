@@ -5,6 +5,7 @@ package frc.robot;
 
 import frc.robot.sim.RebuiltShiftSchedule;
 import frc.robot.sim.YacSim3dVisualizer;
+import frc.robot.sim.YapsPhysicsSimulator;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -18,6 +19,7 @@ import yaece.replay.YaeceReplayHarness;
 import yaece.season.AllianceSide;
 import yaece.tactics.RobotKinematicsSpec;
 import yaece.tactics.TacticalRecommendation;
+import yaps.core.runtime.YapsWorldSnapshot;
 
 /**
  * Standalone 160-second FRC 2026/2027 REBUILT 6-robot simulation entry point ({@code ./gradlew
@@ -35,6 +37,7 @@ public final class RebuiltSimRunner {
     boolean nt4 = false;
     boolean exportReplay = false;
     boolean enableYacSim = false;
+    boolean enableYaps = false;
     Path urdfPath = null;
     for (int i = 0; i < args.length; i++) {
       String arg = args[i];
@@ -43,6 +46,9 @@ public final class RebuiltSimRunner {
       } else if ("--nt4".equalsIgnoreCase(arg)) {
         nt4 = true;
         enableYacSim = true;
+        enableYaps = true;
+      } else if ("--yaps".equalsIgnoreCase(arg)) {
+        enableYaps = true;
       } else if ("--yacsim".equalsIgnoreCase(arg)) {
         enableYacSim = true;
       } else if ("--record-replay".equalsIgnoreCase(arg)) {
@@ -96,6 +102,19 @@ public final class RebuiltSimRunner {
     robot.getYaece().setOptimizationObjective(OptimizationObjective.RANKING_POINTS);
     robot.setRecordReplay(exportReplay);
 
+    YapsPhysicsSimulator yapsSim = enableYaps ? new YapsPhysicsSimulator(2027L) : null;
+    if (yapsSim != null) {
+      robot.getSwerve().attachYapsPhysics(yapsSim);
+    }
+    YapsWorldSnapshot lastYapsSnap = null;
+    double yapsMinBatt = 13.0;
+    double yapsMaxTemp = 22.0;
+    int yapsShots = 0;
+    int prevScored = 0;
+    double prevX = 2.20;
+    double prevY = 4.00;
+    double prevYaw = 0.0;
+
     YacSim3dVisualizer yacSim = null;
     if (enableYacSim) {
       Path assetsDir = Path.of("src", "main", "deploy", "yacsim", "rebuilt3d");
@@ -134,6 +153,16 @@ public final class RebuiltSimRunner {
         }
 
         TacticalRecommendation rec = robot.stepPeriodic(dt);
+
+        if (yapsSim != null) {
+          int curScored = robot.getTotalSelfScored();
+          if (curScored > prevScored) {
+            var pose = robot.getSwerve().getPose2d();
+            yapsSim.launchFuel(pose.getX(), pose.getY(), 0.9, 11.5, 0.0, 7.8, -65.0);
+            yapsShots++;
+            prevScored = curScored;
+          }
+        }
 
         if (yacSim != null) {
           yacSim.step(
@@ -180,6 +209,22 @@ public final class RebuiltSimRunner {
         yacSim.flushAirborneProjectiles(dt, 1.5);
       }
     } finally {
+      if (yapsSim != null) {
+        lastYapsSnap = yapsSim.getLastSnapshot();
+        if (lastYapsSnap != null) {
+          var yp = lastYapsSnap.robotPoseBlueOrigin();
+          System.out.printf(
+              "[YAPS MuJoCo 4.1.0] Native=%s | Final Pose=(%.2f, %.2f, %.3f) | Min Vbatt=%.2fV | Peak Motor Temp=%.2fC | Shots=%d%n",
+              lastYapsSnap.mujocoNativeActive() ? "LIVE" : "HEADLESS",
+              yp.xMeters(),
+              yp.yMeters(),
+              yp.zMeters(),
+              yapsSim.getMinBatteryVolts(),
+              yapsSim.getPeakMotorTempCelsius(),
+              yapsShots);
+        }
+        yapsSim.close();
+      }
       if (yacSim != null) {
         System.out.printf(
             "[YACSim 3D] Model: %s | Shots Launched: %d | RK4 Hub Target Hits: %d | OBB Collision Ticks: %d%n",

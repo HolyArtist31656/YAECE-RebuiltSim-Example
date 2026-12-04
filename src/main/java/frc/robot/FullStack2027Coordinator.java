@@ -34,8 +34,8 @@ import yaece.world.WorldSnapshot;
 import yapl.core.AllianceFlipper;
 import yapl.core.AllianceFlipper.FlipMode;
 import yapl.core.MotionConstraints;
-import yapl.core.YaplMotionController;
-import yapl.core.YaplMotionController.MotionState;
+import yapl.core.MotionController;
+import yapl.core.MotionController.MotionState;
 import yapl.core.control.PolarDriveToPose;
 import yapl.core.control.PolylineFollower;
 import yapl.core.nav.BitSetThetaStarPathfinder;
@@ -75,7 +75,7 @@ public final class FullStack2027Coordinator {
   private final FieldWorldModel.CameraFovSpec intakeCamera;
   private final ScoutingPriorRegistry scoutingRegistry;
   private final ShotReadinessGate shotGate;
-  private final YaplMotionController pathController;
+  private final MotionController pathController;
   private final TerrainBumpHeightmap terrain;
   private final PathTrajectoryValidator trajectoryValidator;
 
@@ -94,7 +94,7 @@ public final class FullStack2027Coordinator {
 
     NavGrid navGrid = NavGridJsonLoader.fromString(navGridJson);
     this.pathController =
-        new YaplMotionController(
+        new MotionController(
             new BitSetThetaStarPathfinder(navGrid),
             PolylineFollower.defaultSwerve(),
             PolarDriveToPose.defaultSwerve(),

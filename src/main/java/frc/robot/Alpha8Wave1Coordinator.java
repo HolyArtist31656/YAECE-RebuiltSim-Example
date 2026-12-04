@@ -16,12 +16,12 @@ import yaece.scouting.RobotCapabilityProfile;
 import yaece.scouting.TbaEventCache;
 import yaece.world.DisabledRobotDetector;
 import yaece.world.TrackedRobotHealthStatus;
-import yapl.core.config.YaplRobotPhysicalSpec;
-import yapl.core.config.YaplUniversalConfig;
+import yapl.core.config.PathingConfig;
+import yapl.core.config.RobotPhysicalSpec;
 import yapl.core.nav.DisabledRobotObstaclePromoter;
 import yapl.core.nav.NavGrid;
-import yapl.core.trajectory.YaplPath;
-import yapl.core.trajectory.YaplPathImporter;
+import yapl.core.trajectory.AutoPath;
+import yapl.core.trajectory.PathImporter;
 
 /**
  * End-to-end Wave 1 integration coordinator exercising YACS CAD mass extraction, standalone YAPL
@@ -50,8 +50,8 @@ public final class Alpha8Wave1Coordinator {
                 new CadMassProperties(
                     0.01, 12.0, new Translation3d(-0.20, 0.0, 0.25), 0.2, 0.2, 0.3)));
 
-    YaplRobotPhysicalSpec physicalSpec =
-        new YaplRobotPhysicalSpec(
+    RobotPhysicalSpec physicalSpec =
+        new RobotPhysicalSpec(
             true,
             massSpec.totalMassKg(),
             massSpec.yawMoiKgM2(),
@@ -78,8 +78,8 @@ public final class Alpha8Wave1Coordinator {
             540.0,
             720.0);
 
-    YaplUniversalConfig config =
-        YaplUniversalConfig.builder()
+    PathingConfig config =
+        PathingConfig.builder()
             .fromPhysicalSpec(physicalSpec)
             .maxLinearVelocityMps(4.5)
             .maxLinearAccelerationMps2(10.0)
@@ -88,8 +88,8 @@ public final class Alpha8Wave1Coordinator {
             .build();
     boolean configOk = config.toYaplConfigJson().contains("robotLengthMeters");
 
-    YaplPath importedPath =
-        YaplPathImporter.importPathJson("[[1.5, 4.0, 0.0], [5.5, 4.0, 0.0]]", "Wave1Sprint");
+    AutoPath importedPath =
+        PathImporter.importPathJson("[[1.5, 4.0, 0.0], [5.5, 4.0, 0.0]]", "Wave1Sprint");
     boolean pathOk = importedPath.waypoints().size() == 2 && importedPath.totalTimeSeconds() > 0.0;
 
     String cacheJson =

@@ -3,6 +3,7 @@
 
 package frc.robot.subsystems;
 
+import frc.robot.sim.YapsPhysicsSimulator;
 import org.wpilib.command3.Command;
 import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Pose3d;
@@ -10,6 +11,7 @@ import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.geometry.Rotation3d;
 import org.wpilib.math.geometry.Translation2d;
 import org.wpilib.math.geometry.Translation3d;
+import yaps.core.runtime.YapsWorldSnapshot;
 
 /**
  * Kinematic swerve chassis model configured to 6328 Darwin's DriveConstants (4.2 m/s linear, 5.374
@@ -26,6 +28,7 @@ public final class SimSwerveSubsystem {
   private double vxFieldMps = 0.0;
   private double vyFieldMps = 0.0;
   private double omegaRadPerSec = 0.0;
+  private YapsPhysicsSimulator yapsPhysics;
 
   public SimSwerveSubsystem(Pose2d initialPose) {
     this.pose = initialPose;
@@ -56,6 +59,11 @@ public final class SimSwerveSubsystem {
 
   public double getOmegaRadPerSec() {
     return omegaRadPerSec;
+  }
+
+  /** Attaches live YAPS MuJoCo 4.1.0 physics as the authoritative closed-loop chassis plant. */
+  public void attachYapsPhysics(YapsPhysicsSimulator yapsPhysics) {
+    this.yapsPhysics = yapsPhysics;
   }
 
   public void setTargetPose(Pose2d target) {
@@ -157,6 +165,24 @@ public final class SimSwerveSubsystem {
     double clampedOmega =
         Math.max(
             -DARWIN_MAX_ANGULAR_RAD_PER_SEC, Math.min(DARWIN_MAX_ANGULAR_RAD_PER_SEC, omegaRadSec));
+
+    if (yapsPhysics != null) {
+      yapsPhysics.setHolonomicDriveTarget(clampedVx, clampedVy, clampedOmega);
+      YapsWorldSnapshot snap = yapsPhysics.stepPeriod();
+      var bp = snap.robotPoseBlueOrigin();
+      double nx = bp.xMeters();
+      double ny = bp.yMeters();
+      double qw = bp.qw();
+      double qx = bp.qx();
+      double qy = bp.qy();
+      double qz = bp.qz();
+      double newHeading = Math.atan2(2.0 * (qw * qz + qx * qy), 1.0 - 2.0 * (qy * qy + qz * qz));
+      this.vxFieldMps = (nx - pose.getX()) / dtSec;
+      this.vyFieldMps = (ny - pose.getY()) / dtSec;
+      this.omegaRadPerSec = wrapRadians(newHeading - pose.getRotation().getRadians()) / dtSec;
+      this.pose = new Pose2d(new Translation2d(nx, ny), Rotation2d.fromRadians(newHeading));
+      return;
+    }
 
     double maxDeltaV = 10.0 * dtSec;
     double dvx = clampedVx - this.vxFieldMps;

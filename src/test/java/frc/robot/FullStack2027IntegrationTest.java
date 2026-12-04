@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Rotation2d;
 import yaece.season.SeasonConfig;
-import yapl.core.YaplMotionController.MotionState;
+import yapl.core.MotionController.MotionState;
 
 final class FullStack2027IntegrationTest {
 

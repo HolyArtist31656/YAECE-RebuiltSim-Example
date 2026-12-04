@@ -13,16 +13,16 @@ import org.wpilib.math.geometry.Rotation2d;
 import yaece.bridges.CoprocessorHealthMonitor;
 import yaece.bridges.CoprocessorLinkWatchdog;
 import yapl.core.FieldCoordinateSystem;
-import yapl.core.config.YaplUniversalConfig;
-import yapl.core.events.YaplEventRegistry;
-import yapl.core.events.YaplEventTracker;
-import yapl.core.events.YaplPathEvent;
-import yapl.core.trajectory.YaplPath;
-import yapl.core.trajectory.YaplPathImporter;
+import yapl.core.config.PathingConfig;
+import yapl.core.events.EventRegistry;
+import yapl.core.events.EventTracker;
+import yapl.core.events.PathEvent;
+import yapl.core.trajectory.AutoPath;
+import yapl.core.trajectory.PathImporter;
 
 /**
- * End-to-end 2027 ecosystem coordinator uniting standalone YAPL ({@link YaplUniversalConfig},
- * {@link YaplPathImporter}, {@link FieldCoordinateSystem}, {@link YaplPathEvent}), YACS match
+ * End-to-end 2027 ecosystem coordinator uniting standalone YAPL ({@link PathingConfig},
+ * {@link PathImporter}, {@link FieldCoordinateSystem}, {@link PathEvent}), YACS match
  * degradation simulation, and YAECE strategy and coprocessor health.
  */
 public final class FullEcosystem2027Coordinator {
@@ -42,9 +42,9 @@ public final class FullEcosystem2027Coordinator {
 
   private FullEcosystem2027Coordinator() {}
 
-  public static YaplUniversalConfig buildUniversalConfig(Path deployDir) throws IOException {
+  public static PathingConfig buildUniversalConfig(Path deployDir) throws IOException {
     Objects.requireNonNull(deployDir, "deployDir must not be null");
-    return YaplUniversalConfig.builderFromYagsl(deployDir.resolve("swerve"))
+    return PathingConfig.builderFromYagsl(deployDir.resolve("swerve"))
         .robotMassKg(58.0)
         .robotMoiKgM2(6.2)
         .maxDriveSpeedMps(4.8)
@@ -67,11 +67,11 @@ public final class FullEcosystem2027Coordinator {
   }
 
   public static EcosystemSummary runShowcase(Path deployDir) throws IOException {
-    YaplUniversalConfig.Builder importedBuilder =
-        YaplUniversalConfig.builderFromYagsl(deployDir.resolve("swerve"));
+    PathingConfig.Builder importedBuilder =
+        PathingConfig.builderFromYagsl(deployDir.resolve("swerve"));
     int importedCount = importedBuilder.inspectCompleteness().importedFields().size();
 
-    YaplUniversalConfig config = buildUniversalConfig(deployDir);
+    PathingConfig config = buildUniversalConfig(deployDir);
     String json = config.toYaplConfigJson();
     boolean jsonValid =
         json.contains("bumperLengthMeters") && json.contains("maxLinearVelocityMps");
@@ -86,15 +86,15 @@ public final class FullEcosystem2027Coordinator {
           ]
         }
         """;
-    YaplPath imported = YaplPathImporter.importPathJson(pathJson, "fallback");
+    AutoPath imported = PathImporter.importPathJson(pathJson, "fallback");
 
     Pose2d samplePose = new Pose2d(2.0, 4.0, Rotation2d.fromDegrees(30.0));
     Pose2d centerRed = FieldCoordinateSystem.blueWallToCenterRed(samplePose, 16.54, 8.21);
     Pose2d back = FieldCoordinateSystem.centerRedToBlueWall(centerRed, 16.54, 8.21);
     boolean roundTripExact = samplePose.getTranslation().getDistance(back.getTranslation()) < 1e-9;
 
-    YaplEventRegistry<Runnable> registry =
-        new YaplEventRegistry<Runnable>()
+    EventRegistry<Runnable> registry =
+        new EventRegistry<Runnable>()
             .register("deployIntake", () -> () -> {})
             .register("spinUpShooter", () -> () -> {})
             .register("aimTurret", () -> () -> {})
@@ -102,13 +102,13 @@ public final class FullEcosystem2027Coordinator {
     List<String> exportedNames = new ArrayList<>();
     registry.bindAllTo((name, cmd) -> exportedNames.add(name));
 
-    YaplEventTracker tracker =
-        new YaplEventTracker(
+    EventTracker tracker =
+        new EventTracker(
             List.of(
-                YaplPathEvent.atProgress(0.25, "deployIntake"),
-                YaplPathEvent.atTime(1.20, "spinUpShooter"),
-                YaplPathEvent.atPose(new Pose2d(3.2, 4.0, new Rotation2d()), 0.5, "aimTurret"),
-                YaplPathEvent.atRemainingDistance(0.40, "fireFuel")));
+                PathEvent.atProgress(0.25, "deployIntake"),
+                PathEvent.atTime(1.20, "spinUpShooter"),
+                PathEvent.atPose(new Pose2d(3.2, 4.0, new Rotation2d()), 0.5, "aimTurret"),
+                PathEvent.atRemainingDistance(0.40, "fireFuel")));
     List<String> fired = new ArrayList<>();
     for (int step = 0; step <= 100; step++) {
       double progress = step / 100.0;

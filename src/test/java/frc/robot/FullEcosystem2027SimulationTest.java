@@ -12,9 +12,9 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import yaece.season.AllianceSide;
-import yapl.core.config.YaplUniversalConfig;
-import yapl.core.trajectory.YaplPath;
-import yapl.core.trajectory.YaplPathImporter;
+import yapl.core.config.PathingConfig;
+import yapl.core.trajectory.AutoPath;
+import yapl.core.trajectory.PathImporter;
 
 /**
  * End-to-end simulation and standalone YAPL tests exercising 6328 Darwin's universal config,
@@ -47,13 +47,13 @@ class FullEcosystem2027SimulationTest {
   void universalConfigWritesYaplStudioJsonAndImportsGenericPaths(@TempDir Path tempDeploy)
       throws Exception {
     Path realDeploy = Path.of("src", "main", "deploy");
-    YaplUniversalConfig config = FullEcosystem2027Coordinator.buildUniversalConfig(realDeploy);
+    PathingConfig config = FullEcosystem2027Coordinator.buildUniversalConfig(realDeploy);
     Path outFile = tempDeploy.resolve("yapl/yapl_config.json");
     config.writeYaplConfig(outFile);
     assertTrue(Files.exists(outFile));
     assertTrue(Files.readString(outFile).contains("bumperLengthMeters"));
 
-    YaplPath path = YaplPathImporter.importPathJson("[[1.0, 2.0, 0.0], [5.0, 2.0, 0.0]]", "Sprint");
+    AutoPath path = PathImporter.importPathJson("[[1.0, 2.0, 0.0], [5.0, 2.0, 0.0]]", "Sprint");
     assertEquals(2, path.waypoints().size());
     assertTrue(path.totalTimeSeconds() > 0.0);
   }

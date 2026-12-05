@@ -59,7 +59,7 @@ public final class YapsPhysicsSimulator implements AutoCloseable {
                         FUEL_POOL_SIZE,
                         RebuiltFieldSimulator.FUEL_RADIUS_M,
                         0.27,
-                        obstacles))
+                        obstacles, fieldSpec))
             .orElseGet(
                 () ->
                     YapsWorld.createHeadlessArena(
@@ -80,7 +80,7 @@ public final class YapsPhysicsSimulator implements AutoCloseable {
   }
 
   public void setRobotPose(int i, double x, double y, double yaw) {
-    world.setRobotPose(i, x, y, 0.25, yaw, false);
+    world.setRobotPose(i, x, y, 0.150, yaw, false);
   }
 
   public AdvantageScopePoseBridge.TelemetryPose robotPoseBlueOrigin(int i) {

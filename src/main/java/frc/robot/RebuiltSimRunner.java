@@ -160,7 +160,12 @@ public final class RebuiltSimRunner {
           int curScored = robot.getTotalSelfScored();
           if (curScored > prevScored) {
             var pose = robot.getSwerve().getPose2d();
-            yapsSim.launchFuel(pose.getX(), pose.getY(), 0.9, 11.5, 0.0, 7.8, -65.0);
+            double hx = 4.62, hy = 4.035, hz = 2.12, z0 = 0.78;
+            double dx = hx - pose.getX(), dy = hy - pose.getY(), dist = Math.hypot(dx, dy);
+            double tof = Math.max(0.50, Math.min(0.88, dist / 5.2));
+            double svx = 1.04 * dx / tof, svy = 1.04 * dy / tof;
+            double svz = 1.04 * (hz - z0 + 0.5 * 9.81 * tof * tof) / tof;
+            yapsSim.launchFuel(pose.getX(), pose.getY(), z0, svx, svy, svz, -45.0);
             yapsShots++;
             prevScored = curScored;
           }

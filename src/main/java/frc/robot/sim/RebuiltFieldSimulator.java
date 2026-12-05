@@ -116,6 +116,7 @@ public final class RebuiltFieldSimulator {
 
   private GamePieceArenaPhysicsSim arenaPhysics;
   private YapsPhysicsSimulator yapsPhysics;
+  private final java.util.Deque<double[]> yapsChuteQueue = new java.util.ArrayDeque<>();
 
   private int allyScoredPoints = 0;
   private int opponentScoredPoints = 0;
@@ -223,7 +224,7 @@ public final class RebuiltFieldSimulator {
     double vx = (blueHub ? 1.0 : -1.0) * (1.85 + speedFrac * 1.25);
     double vy = (fracY - 0.5) * 1.6;
     if (yapsPhysics != null) {
-      launchYapsFuel(exitX, exitY, 0.85, vx, vy, -0.35);
+      yapsChuteQueue.addLast(new double[] {nowSec + 2.0, exitX, exitY, vx, vy});
       return;
     }
     arenaPhysics.enqueueChuteReturn(
@@ -265,6 +266,9 @@ public final class RebuiltFieldSimulator {
   public List<yaps.core.runtime.YapsWorld.ArenaObstacle> getYapsObstacles() {
     List<yaps.core.runtime.YapsWorld.ArenaObstacle> out = new ArrayList<>();
     for (ObstacleRect r : staticObstacles) {
+      double cx = 0.5 * (r.minX() + r.maxX()), cy = 0.5 * (r.minY() + r.maxY());
+      if (Math.abs(cy - 4.035) < 0.8 && (Math.abs(cx - 4.62) < 0.8 || Math.abs(cx - 11.92) < 0.8))
+        continue;
       out.add(
           new yaps.core.runtime.YapsWorld.ArenaObstacle(
               r.minX(), r.minY(), r.maxX(), r.maxY(), OBSTACLE_MAX_Z_M));
@@ -279,12 +283,19 @@ public final class RebuiltFieldSimulator {
       SimAgent a = agents.get(i);
       yaps.setRobotPose(i + 1, a.pos.getX(), a.pos.getY(), 0.0);
     }
-    Pose3d[] init = arenaPhysics.getPiecePoses();
-    int n = Math.min(init.length, yaps.gamePieceCount());
-    for (int i = 0; i < n; i++) {
-      yaps.setGamePiecePose(
-          i, init[i].getX(), init[i].getY(), Math.max(FUEL_RADIUS_M, init[i].getZ()), true);
-    }
+    int idx = 0;
+    for (int c = 0; c < 10 && idx < yaps.gamePieceCount(); c++)
+      for (int r = 0; r < 12 && idx < yaps.gamePieceCount(); r++)
+        yaps.setGamePiecePose(
+            idx++, 7.5275 + c * 0.165, 3.1275 + r * 0.165, FUEL_RADIUS_M + 0.005, true);
+    for (int c = 0; c < 4 && idx < yaps.gamePieceCount(); c++)
+      for (int r = 0; r < 6 && idx < yaps.gamePieceCount(); r++)
+        yaps.setGamePiecePose(
+            idx++, 0.22 + c * 0.165, 5.55 + r * 0.165, FUEL_RADIUS_M + 0.005, true);
+    for (int c = 0; c < 4 && idx < yaps.gamePieceCount(); c++)
+      for (int r = 0; r < 6 && idx < yaps.gamePieceCount(); r++)
+        yaps.setGamePiecePose(
+            idx++, 15.825 + c * 0.165, 1.695 + r * 0.165, FUEL_RADIUS_M + 0.005, true);
   }
 
   private int parkYapsFuelNear(double cx, double cy, double maxDist, int maxCount) {
@@ -633,6 +644,14 @@ public final class RebuiltFieldSimulator {
       boolean blueHubActive,
       boolean redHubActive) {
     arenaPhysics.releaseReadyChuteReturns(simTimeSec);
+    if (yapsPhysics != null) {
+      List<String> captured = new ArrayList<>();
+      yapsPhysics.pollFunnelCaptures(captured);
+      while (!yapsChuteQueue.isEmpty() && yapsChuteQueue.peekFirst()[0] <= simTimeSec) {
+        double[] c = yapsChuteQueue.removeFirst();
+        launchYapsFuel(c[1], c[2], 0.85, c[3], c[4], -0.35);
+      }
+    }
 
     for (int ai = 0; ai < agents.size(); ai++) {
       SimAgent agent = agents.get(ai);

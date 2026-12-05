@@ -71,6 +71,9 @@ public final class RebuiltFieldSimulator {
     int heldFuel;
     double actionCooldownSec = 0.0;
     double laneBiasY;
+    int stuckTicks = 0;
+    double unstuckSec = 0.0;
+    double unstuckDir = 1.0;
 
     SimAgent(
         RobotAffiliation affiliation,
@@ -307,6 +310,19 @@ public final class RebuiltFieldSimulator {
     }
   }
 
+  private Pose3d[] getActiveFuelPoses3d() {
+    if (yapsPhysics == null) return arenaPhysics.getPiecePoses();
+    var gps = yapsPhysics.activeGamePiecePosesBlueOrigin();
+    Pose3d[] out = new Pose3d[gps.size()];
+    for (int i = 0; i < gps.size(); i++) {
+      var g = gps.get(i);
+      out[i] =
+          new Pose3d(
+              g.xMeters(), g.yMeters(), g.zMeters(), new org.wpilib.math.geometry.Rotation3d());
+    }
+    return out;
+  }
+
   public GamePieceArenaPhysicsSim getArenaPhysicsSim() {
     return arenaPhysics;
   }
@@ -327,7 +343,7 @@ public final class RebuiltFieldSimulator {
         if (g.zMeters() <= 0.28) out.add(new Translation2d(g.xMeters(), g.yMeters()));
       return out;
     }
-    Pose3d[] poses = arenaPhysics.getPiecePoses();
+    Pose3d[] poses = getActiveFuelPoses3d();
     List<Translation2d> out = new ArrayList<>(poses.length);
     for (Pose3d p : poses) {
       if (p.getZ() <= 0.28) {
@@ -409,7 +425,7 @@ public final class RebuiltFieldSimulator {
 
   /** Returns all reachable floor FUEL positions within {@code [minX, maxX]}. */
   public List<Translation2d> getFloorFuelPositionsInXRange(double minX, double maxX) {
-    Pose3d[] poses = arenaPhysics.getPiecePoses();
+    Pose3d[] poses = getActiveFuelPoses3d();
     List<Translation2d> out = new ArrayList<>(poses.length);
     for (Pose3d p : poses) {
       double x = p.getX();
@@ -428,7 +444,7 @@ public final class RebuiltFieldSimulator {
   public Translation2d findNearestFuelInXRange(Translation2d pos, double minX, double maxX) {
     Translation2d best = null;
     double bestDist = Double.POSITIVE_INFINITY;
-    for (Pose3d p : arenaPhysics.getPiecePoses()) {
+    for (Pose3d p : getActiveFuelPoses3d()) {
       double x = p.getX();
       double y = p.getY();
       if (p.getZ() > MAX_INTAKE_Z_M || x < minX || x > maxX || isUnreachablePocket(x, y)) {
@@ -630,7 +646,7 @@ public final class RebuiltFieldSimulator {
         double minDefX = simTimeSec <= 20.0 ? 8.75 : 5.8;
         double clampX = Math.max(minDefX, Math.min(10.8, egoPos.getX() + 1.1));
         double clampY = Math.max(1.1, Math.min(7.1, egoPos.getY()));
-        goal = resolveStaticCollisions(new Translation2d(clampX, clampY), ROBOT_RADIUS_M + 0.08);
+        goal = resolveStaticCollisions(new Translation2d(clampX, clampY), ROBOT_RADIUS_M + 0.24);
       } else if (myHubActive && agent.heldFuel >= Math.max(4, agent.capacity / 2)) {
         double shootX = isBlue ? 2.85 : 13.69;
         double shootY = agent.pos.getY() >= 4.03 ? 5.30 : 2.75;
@@ -658,11 +674,11 @@ public final class RebuiltFieldSimulator {
       }
 
       Translation2d steerTarget = goal;
-      if (segmentIntersectsStaticObstacle(agent.pos, goal, ROBOT_RADIUS_M + 0.05)) {
+      if (segmentIntersectsStaticObstacle(agent.pos, goal, ROBOT_RADIUS_M + 0.24)) {
         double bypassY = agent.pos.getY() >= 4.03 ? 7.55 : 0.65;
         double midX = 0.5 * (agent.pos.getX() + goal.getX());
         steerTarget =
-            resolveStaticCollisions(new Translation2d(midX, bypassY), ROBOT_RADIUS_M + 0.08);
+            resolveStaticCollisions(new Translation2d(midX, bypassY), ROBOT_RADIUS_M + 0.24);
       }
 
       double dx = steerTarget.getX() - agent.pos.getX();
@@ -681,8 +697,25 @@ public final class RebuiltFieldSimulator {
           bounded = new Translation2d(ax, bounded.getY());
         }
         if (yapsPhysics != null && (ai + 1) < YapsPhysicsSimulator.ROBOT_COUNT) {
-          yapsPhysics.setRobotHolonomicDriveTarget(ai + 1, agent.vx, agent.vy, 0.0);
+          double cvx = agent.vx, cvy = agent.vy;
+          if (agent.unstuckSec > 0.0) {
+            agent.unstuckSec = Math.max(0.0, agent.unstuckSec - dtSec);
+            double nx = dx / dist, ny = dy / dist;
+            cvx = (-0.4 * nx - 0.9 * agent.unstuckDir * ny) * agent.maxSpeedMps;
+            cvy = (-0.4 * ny + 0.9 * agent.unstuckDir * nx) * agent.maxSpeedMps;
+          }
+          yapsPhysics.setRobotHolonomicDriveTarget(ai + 1, cvx, cvy, 0.0);
           var rp = yapsPhysics.robotPoseBlueOrigin(ai + 1);
+          double moved = agent.pos.getDistance(new Translation2d(rp.xMeters(), rp.yMeters()));
+          if (dist > 0.35 && moved < 0.012) {
+            if (++agent.stuckTicks >= 8) {
+              agent.unstuckSec = 0.45;
+              agent.stuckTicks = 0;
+              agent.unstuckDir = -agent.unstuckDir;
+            }
+          } else {
+            agent.stuckTicks = 0;
+          }
           double rx = rp.xMeters(), ry = rp.yMeters();
           if (simTimeSec <= 20.0) {
             rx = isBlue ? Math.min(7.82, rx) : Math.max(8.72, rx);
@@ -734,7 +767,7 @@ public final class RebuiltFieldSimulator {
 
   private int countFuelNear(Translation2d center, double radius) {
     int count = 0;
-    for (Pose3d p : arenaPhysics.getPiecePoses()) {
+    for (Pose3d p : getActiveFuelPoses3d()) {
       if (Math.hypot(p.getX() - center.getX(), p.getY() - center.getY()) <= radius) {
         count++;
       }
@@ -746,7 +779,7 @@ public final class RebuiltFieldSimulator {
     if (target == null) {
       return false;
     }
-    for (Pose3d p : arenaPhysics.getPiecePoses()) {
+    for (Pose3d p : getActiveFuelPoses3d()) {
       if (p.getZ() <= MAX_INTAKE_Z_M
           && Math.hypot(p.getX() - target.getX(), p.getY() - target.getY()) <= radiusMeters) {
         return true;
@@ -766,7 +799,7 @@ public final class RebuiltFieldSimulator {
     double dirY = speed > 0.25 ? vy / speed : 0.0;
     Translation2d best = null;
     double bestScore = Double.POSITIVE_INFINITY;
-    for (Pose3d p : arenaPhysics.getPiecePoses()) {
+    for (Pose3d p : getActiveFuelPoses3d()) {
       double x = p.getX();
       double y = p.getY();
       if (p.getZ() > MAX_INTAKE_Z_M || x < minX || x > maxX || isUnreachablePocket(x, y)) {
@@ -790,7 +823,7 @@ public final class RebuiltFieldSimulator {
   }
 
   public List<GamePieceObservation6DoF> observeGamePieces(double timestampSec) {
-    Pose3d[] poses = arenaPhysics.getPiecePoses();
+    Pose3d[] poses = getActiveFuelPoses3d();
     List<GamePieceObservation6DoF> out = new ArrayList<>(poses.length);
     for (Pose3d pose : poses) {
       out.add(GamePieceObservation6DoF.field6DoF(0, pose, 0.95, timestampSec));

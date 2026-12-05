@@ -5,8 +5,8 @@ package frc.robot.sim;
 
 import java.nio.file.Path;
 import java.util.Optional;
-import org.wpilib.networktables.NetworkTable;
 import org.wpilib.networktables.NetworkTableInstance;
+import yaps.adapters.wpilib.YapsAdvantageScopeTelemetry;
 import yaps.adapters.wpilib.YapsNativeLoader;
 import yaps.core.aerodynamics.AerodynamicVector;
 import yaps.core.aerodynamics.ProjectileAerodynamicsModel;
@@ -17,10 +17,10 @@ import yaps.core.runtime.YapsWorld;
 import yaps.core.runtime.YapsWorldSnapshot;
 import yaps.core.sensors.BodyFrameImuPreset;
 
-/** Live MuJoCo 4.1.0 YAPS physics bridge publishing NT4 telemetry for AdvantageScope. */
+/** Live MuJoCo 4.1.0 YAPS physics bridge publishing AdvantageScope v27 Pose3d.struct telemetry. */
 public final class YapsPhysicsSimulator implements AutoCloseable {
   private final YapsWorld world;
-  private final NetworkTable table;
+  private final YapsAdvantageScopeTelemetry telemetry;
   private YapsWorldSnapshot lastSnapshot;
   private double minBatteryVolts = 13.0;
   private double peakMotorTempCelsius = 22.0;
@@ -30,6 +30,8 @@ public final class YapsPhysicsSimulator implements AutoCloseable {
         RobotSimulationConfig.builder()
             .withYassSwerve(SwerveWheelPreset.BILLET_BLUE_NITRILE, 55.0, 0.58)
             .withDriveMotor(BrushlessMotorPreset.KRAKEN_X60_FOC)
+            .withDriveCurrentLimits(80.0, 60.0)
+            .withBrownoutVoltageVolts(6.8)
             .withImu(BodyFrameImuPreset.PIGEON_TWO)
             .withDeterministicSeed(deterministicSeed)
             .build();
@@ -38,11 +40,15 @@ public final class YapsPhysicsSimulator implements AutoCloseable {
         nativeLib
             .map(path -> YapsWorld.create(config, path))
             .orElseGet(() -> YapsWorld.createHeadless(config));
-    this.table = NetworkTableInstance.getDefault().getTable("YAPS");
+    this.telemetry = YapsAdvantageScopeTelemetry.create(NetworkTableInstance.getDefault(), "YAPS");
   }
 
   public void setHolonomicDriveTarget(final double vx, final double vy, final double omega) {
     world.setHolonomicDriveTarget(vx, vy, omega);
+  }
+
+  public void setRobotPose(final double xMeters, final double yMeters, final double yawRad) {
+    world.setRobotPose(xMeters, yMeters, yawRad);
   }
 
   public void setDriveVoltages(
@@ -70,12 +76,7 @@ public final class YapsPhysicsSimulator implements AutoCloseable {
     lastSnapshot = snap;
     minBatteryVolts = Math.min(minBatteryVolts, snap.batteryVoltageVolts());
     peakMotorTempCelsius = Math.max(peakMotorTempCelsius, snap.peakMotorWindingTempCelsius());
-    table.getEntry("RobotPose").setDoubleArray(snap.advantageScopeCenterPoseArray());
-    table.getEntry("BatteryVoltageVolts").setDouble(snap.batteryVoltageVolts());
-    table.getEntry("SupplyCurrentAmps").setDouble(snap.totalSupplyCurrentAmps());
-    table.getEntry("PeakMotorTempCelsius").setDouble(snap.peakMotorWindingTempCelsius());
-    table.getEntry("ActiveContacts").setInteger(snap.activeContactCount());
-    table.getEntry("MujocoNativeActive").setBoolean(snap.mujocoNativeActive());
+    telemetry.publish(snap);
     return snap;
   }
 
@@ -93,6 +94,7 @@ public final class YapsPhysicsSimulator implements AutoCloseable {
 
   @Override
   public void close() {
+    telemetry.close();
     world.close();
   }
 }

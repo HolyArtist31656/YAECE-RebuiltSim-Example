@@ -116,6 +116,7 @@ public final class RebuiltFieldSimulator {
 
   private GamePieceArenaPhysicsSim arenaPhysics;
   private YapsPhysicsSimulator yapsPhysics;
+  private final java.util.Deque<double[]> yapsChuteQueue = new java.util.ArrayDeque<>();
 
   private int allyScoredPoints = 0;
   private int opponentScoredPoints = 0;
@@ -196,6 +197,9 @@ public final class RebuiltFieldSimulator {
   public void resetFieldFuel() {
     arenaPhysics = new GamePieceArenaPhysicsSim(arenaConfig);
     for (ObstacleRect r : staticObstacles) {
+      double cx = 0.5 * (r.minX() + r.maxX()), cy = 0.5 * (r.minY() + r.maxY());
+      if (Math.abs(cy - 4.035) < 0.8 && (Math.abs(cx - 4.62) < 0.8 || Math.abs(cx - 11.92) < 0.8))
+        continue;
       arenaPhysics.addStaticObstacle(
           new GamePieceArenaPhysicsSim.ObstacleRect(
               r.minX(), r.minY(), r.maxX(), r.maxY(), OBSTACLE_MAX_Z_M));
@@ -633,6 +637,14 @@ public final class RebuiltFieldSimulator {
       boolean blueHubActive,
       boolean redHubActive) {
     arenaPhysics.releaseReadyChuteReturns(simTimeSec);
+    if (yapsPhysics != null) {
+      List<String> captured = new ArrayList<>();
+      yapsPhysics.pollFunnelCaptures(captured);
+      while (!yapsChuteQueue.isEmpty() && yapsChuteQueue.peekFirst()[0] <= simTimeSec) {
+        double[] c = yapsChuteQueue.removeFirst();
+        launchYapsFuel(c[1], c[2], 0.85, c[3], c[4], -0.35);
+      }
+    }
 
     for (int ai = 0; ai < agents.size(); ai++) {
       SimAgent agent = agents.get(ai);

@@ -16,13 +16,15 @@ import yaps.core.drivetrain.SwerveWheelPreset;
 import yaps.core.electrical.BrushlessMotorPreset;
 import yaps.core.runtime.YapsWorld;
 import yaps.core.runtime.YapsWorldSnapshot;
+import yaps.core.scene.ArenaFieldSpec;
 import yaps.core.sensors.AdvantageScopePoseBridge;
 import yaps.core.sensors.BodyFrameImuPreset;
 
 /** Live 6-robot + 120-FUEL MuJoCo 4.1.0 YAPS arena bridge with AdvantageScope v27 Pose3d.struct telemetry. */
 public final class YapsPhysicsSimulator implements AutoCloseable {
   public static final int ROBOT_COUNT = 6;
-  public static final int FUEL_POOL_SIZE = 120;
+  public static final int FUEL_POOL_SIZE = 168;
+  private final ArenaFieldSpec fieldSpec;
   private final YapsWorld world;
   private final YapsAdvantageScopeTelemetry telemetry;
   private YapsWorldSnapshot lastSnapshot;
@@ -43,6 +45,9 @@ public final class YapsPhysicsSimulator implements AutoCloseable {
             .withImu(BodyFrameImuPreset.PIGEON_TWO)
             .withDeterministicSeed(seed)
             .build();
+    this.fieldSpec =
+        ArenaFieldSpec.rebuilt2026Default(
+            RebuiltFieldSimulator.FIELD_LENGTH_M, RebuiltFieldSimulator.FIELD_WIDTH_M);
     Optional<Path> lib = YapsNativeLoader.resolveLibraryPath();
     this.world =
         lib.map(
@@ -101,6 +106,10 @@ public final class YapsPhysicsSimulator implements AutoCloseable {
 
   public boolean isGamePieceActive(int i) {
     return world.isGamePieceActive(i);
+  }
+
+  public int pollFunnelCaptures(List<String> outAlliances) {
+    return world.pollFunnelCaptures(fieldSpec.funnels(), outAlliances);
   }
 
   public int gamePieceCount() {

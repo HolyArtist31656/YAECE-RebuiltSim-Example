@@ -112,6 +112,7 @@ public final class RebuiltFieldSimulator {
   private final RobotBoundaryConfig robotBoundary = RobotBoundaryConfig.defaults();
 
   private GamePieceArenaPhysicsSim arenaPhysics;
+  private YapsPhysicsSimulator yapsPhysics;
 
   private int allyScoredPoints = 0;
   private int opponentScoredPoints = 0;
@@ -218,6 +219,10 @@ public final class RebuiltFieldSimulator {
     double exitY = 3.15 + fracY * 1.75;
     double vx = (blueHub ? 1.0 : -1.0) * (1.85 + speedFrac * 1.25);
     double vy = (fracY - 0.5) * 1.6;
+    if (yapsPhysics != null) {
+      launchYapsFuel(exitX, exitY, 0.85, vx, vy, -0.35);
+      return;
+    }
     arenaPhysics.enqueueChuteReturn(
         nowSec, new Translation3d(exitX, exitY, 0.85), new Translation3d(vx, vy, -0.35));
   }
@@ -236,8 +241,69 @@ public final class RebuiltFieldSimulator {
       double targetX = toBlueAlliance ? (2.35 + fracX * 1.20) : (12.99 + fracX * 1.20);
       double targetY = northTrench ? (6.85 + fracY * 0.65) : (0.70 + fracY * 0.65);
       Translation2d landing = resolveStaticCollisions(new Translation2d(targetX, targetY), 0.30);
-      arenaPhysics.launchParabolicArc(launchPos, 0.56, landing);
+      if (yapsPhysics != null) {
+        double tof = 0.85,
+            svx = (landing.getX() - launchPos.getX()) / tof,
+            svy = (landing.getY() - launchPos.getY()) / tof;
+        launchYapsFuel(
+            launchPos.getX(),
+            launchPos.getY(),
+            0.56,
+            svx,
+            svy,
+            (0.5 * 9.81 * tof * tof - 0.56) / tof);
+      } else {
+        arenaPhysics.launchParabolicArc(launchPos, 0.56, landing);
+      }
       totalFuelShuttled++;
+    }
+  }
+
+  public List<yaps.core.runtime.YapsWorld.ArenaObstacle> getYapsObstacles() {
+    List<yaps.core.runtime.YapsWorld.ArenaObstacle> out = new ArrayList<>();
+    for (ObstacleRect r : staticObstacles) {
+      out.add(
+          new yaps.core.runtime.YapsWorld.ArenaObstacle(
+              r.minX(), r.minY(), r.maxX(), r.maxY(), OBSTACLE_MAX_Z_M));
+    }
+    return out;
+  }
+
+  public void attachYapsPhysics(YapsPhysicsSimulator yaps) {
+    this.yapsPhysics = yaps;
+    if (yaps == null) return;
+    for (int i = 0; i < agents.size() && (i + 1) < YapsPhysicsSimulator.ROBOT_COUNT; i++) {
+      SimAgent a = agents.get(i);
+      yaps.setRobotPose(i + 1, a.pos.getX(), a.pos.getY(), 0.0);
+    }
+    Pose3d[] init = arenaPhysics.getPiecePoses();
+    int n = Math.min(init.length, yaps.gamePieceCount());
+    for (int i = 0; i < n; i++) {
+      yaps.setGamePiecePose(
+          i, init[i].getX(), init[i].getY(), Math.max(FUEL_RADIUS_M, init[i].getZ()), true);
+    }
+  }
+
+  private int parkYapsFuelNear(double cx, double cy, double maxDist, int maxCount) {
+    int taken = 0;
+    for (int i = 0; i < yapsPhysics.gamePieceCount() && taken < maxCount; i++) {
+      if (!yapsPhysics.isGamePieceActive(i)) continue;
+      var gp = yapsPhysics.gamePiecePoseBlueOrigin(i);
+      if (gp.zMeters() <= MAX_INTAKE_Z_M
+          && Math.hypot(gp.xMeters() - cx, gp.yMeters() - cy) <= maxDist) {
+        yapsPhysics.parkGamePiece(i);
+        taken++;
+      }
+    }
+    return taken;
+  }
+
+  private void launchYapsFuel(double x, double y, double z, double vx, double vy, double vz) {
+    for (int i = 0; i < yapsPhysics.gamePieceCount(); i++) {
+      if (!yapsPhysics.isGamePieceActive(i)) {
+        yapsPhysics.launchGamePiece(i, x, y, z, vx, vy, vz);
+        return;
+      }
     }
   }
 
@@ -254,6 +320,13 @@ public final class RebuiltFieldSimulator {
   }
 
   public List<Translation2d> getFloorFuelPositions() {
+    if (yapsPhysics != null) {
+      var gps = yapsPhysics.activeGamePiecePosesBlueOrigin();
+      List<Translation2d> out = new ArrayList<>(gps.size());
+      for (var g : gps)
+        if (g.zMeters() <= 0.28) out.add(new Translation2d(g.xMeters(), g.yMeters()));
+      return out;
+    }
     Pose3d[] poses = arenaPhysics.getPiecePoses();
     List<Translation2d> out = new ArrayList<>(poses.length);
     for (Pose3d p : poses) {
@@ -265,6 +338,7 @@ public final class RebuiltFieldSimulator {
   }
 
   public int getFloorFuelCount() {
+    if (yapsPhysics != null) return yapsPhysics.activeGamePiecePosesBlueOrigin().size();
     return arenaPhysics.getActivePieceCount();
   }
 
@@ -374,10 +448,17 @@ public final class RebuiltFieldSimulator {
    * GamePieceArenaPhysicsSim#consumeInIntakeFootprint}.
    */
   public int consumeFuelInFrontRoller(Pose2d robotPose, int maxCount) {
+    if (yapsPhysics != null)
+      return parkYapsFuelNear(
+          robotPose.getX() + 0.40 * robotPose.getRotation().getCos(),
+          robotPose.getY() + 0.40 * robotPose.getRotation().getSin(),
+          0.62,
+          maxCount);
     return arenaPhysics.consumeInIntakeFootprint(robotPose, frontRollerFootprint, maxCount);
   }
 
   public boolean tryConsumeNearestFuel(Translation2d egoPos) {
+    if (yapsPhysics != null) return parkYapsFuelNear(egoPos.getX(), egoPos.getY(), 0.58, 1) > 0;
     if (arenaPhysics.consumeInIntakeFootprint(
             new Pose2d(egoPos, new Rotation2d()), npcPickupFootprint, 1)
         > 0) {
@@ -537,7 +618,8 @@ public final class RebuiltFieldSimulator {
       boolean redHubActive) {
     arenaPhysics.releaseReadyChuteReturns(simTimeSec);
 
-    for (SimAgent agent : agents) {
+    for (int ai = 0; ai < agents.size(); ai++) {
+      SimAgent agent = agents.get(ai);
       agent.actionCooldownSec = Math.max(0.0, agent.actionCooldownSec - dtSec);
       boolean isBlue = agent.affiliation == RobotAffiliation.ALLY;
       boolean myHubActive = isBlue ? blueHubActive : redHubActive;
@@ -598,10 +680,25 @@ public final class RebuiltFieldSimulator {
           double ax = isBlue ? Math.min(7.82, bounded.getX()) : Math.max(8.72, bounded.getX());
           bounded = new Translation2d(ax, bounded.getY());
         }
-        agent.pos = resolveStaticCollisions(bounded, ROBOT_RADIUS_M);
+        if (yapsPhysics != null && (ai + 1) < YapsPhysicsSimulator.ROBOT_COUNT) {
+          yapsPhysics.setRobotHolonomicDriveTarget(ai + 1, agent.vx, agent.vy, 0.0);
+          var rp = yapsPhysics.robotPoseBlueOrigin(ai + 1);
+          double rx = rp.xMeters(), ry = rp.yMeters();
+          if (simTimeSec <= 20.0) {
+            rx = isBlue ? Math.min(7.82, rx) : Math.max(8.72, rx);
+          }
+          agent.pos = new Translation2d(rx, ry);
+        } else {
+          agent.pos = resolveStaticCollisions(bounded, ROBOT_RADIUS_M);
+        }
       } else {
         agent.vx = 0.0;
         agent.vy = 0.0;
+        if (yapsPhysics != null && (ai + 1) < YapsPhysicsSimulator.ROBOT_COUNT) {
+          yapsPhysics.setRobotHolonomicDriveTarget(ai + 1, 0.0, 0.0, 0.0);
+          var rp = yapsPhysics.robotPoseBlueOrigin(ai + 1);
+          agent.pos = new Translation2d(rp.xMeters(), rp.yMeters());
+        }
       }
 
       if (agent.heldFuel < agent.capacity && tryConsumeNearestFuel(agent.pos)) {

@@ -4,6 +4,7 @@
 package frc.robot.sim;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
 import org.wpilib.networktables.NetworkTableInstance;
 import yaps.adapters.wpilib.YapsAdvantageScopeTelemetry;
@@ -15,60 +16,112 @@ import yaps.core.drivetrain.SwerveWheelPreset;
 import yaps.core.electrical.BrushlessMotorPreset;
 import yaps.core.runtime.YapsWorld;
 import yaps.core.runtime.YapsWorldSnapshot;
+import yaps.core.sensors.AdvantageScopePoseBridge;
 import yaps.core.sensors.BodyFrameImuPreset;
 
-/** Live MuJoCo 4.1.0 YAPS physics bridge publishing AdvantageScope v27 Pose3d.struct telemetry. */
+/** Live 6-robot + 120-FUEL MuJoCo 4.1.0 YAPS arena bridge with AdvantageScope v27 Pose3d.struct telemetry. */
 public final class YapsPhysicsSimulator implements AutoCloseable {
+  public static final int ROBOT_COUNT = 6;
+  public static final int FUEL_POOL_SIZE = 120;
   private final YapsWorld world;
   private final YapsAdvantageScopeTelemetry telemetry;
   private YapsWorldSnapshot lastSnapshot;
   private double minBatteryVolts = 13.0;
   private double peakMotorTempCelsius = 22.0;
 
-  public YapsPhysicsSimulator(final long deterministicSeed) {
-    RobotSimulationConfig config =
+  public YapsPhysicsSimulator(final long seed) {
+    this(seed, List.of());
+  }
+
+  public YapsPhysicsSimulator(final long seed, final List<YapsWorld.ArenaObstacle> obstacles) {
+    RobotSimulationConfig cfg =
         RobotSimulationConfig.builder()
             .withYassSwerve(SwerveWheelPreset.BILLET_BLUE_NITRILE, 55.0, 0.58)
             .withDriveMotor(BrushlessMotorPreset.KRAKEN_X60_FOC)
             .withDriveCurrentLimits(80.0, 60.0)
             .withBrownoutVoltageVolts(6.8)
             .withImu(BodyFrameImuPreset.PIGEON_TWO)
-            .withDeterministicSeed(deterministicSeed)
+            .withDeterministicSeed(seed)
             .build();
-    Optional<Path> nativeLib = YapsNativeLoader.resolveLibraryPath();
+    Optional<Path> lib = YapsNativeLoader.resolveLibraryPath();
     this.world =
-        nativeLib
-            .map(path -> YapsWorld.create(config, path))
-            .orElseGet(() -> YapsWorld.createHeadless(config));
+        lib.map(
+                p ->
+                    YapsWorld.createArena(
+                        cfg,
+                        p,
+                        ROBOT_COUNT,
+                        FUEL_POOL_SIZE,
+                        RebuiltFieldSimulator.FUEL_RADIUS_M,
+                        0.27,
+                        obstacles))
+            .orElseGet(
+                () ->
+                    YapsWorld.createHeadlessArena(
+                        cfg, ROBOT_COUNT, FUEL_POOL_SIZE, RebuiltFieldSimulator.FUEL_RADIUS_M));
     this.telemetry = YapsAdvantageScopeTelemetry.create(NetworkTableInstance.getDefault(), "YAPS");
   }
 
-  public void setHolonomicDriveTarget(final double vx, final double vy, final double omega) {
+  public void setHolonomicDriveTarget(double vx, double vy, double omega) {
     world.setHolonomicDriveTarget(vx, vy, omega);
   }
 
-  public void setRobotPose(final double xMeters, final double yMeters, final double yawRad) {
-    world.setRobotPose(xMeters, yMeters, yawRad);
+  public void setRobotHolonomicDriveTarget(int i, double vx, double vy, double om) {
+    world.setRobotHolonomicDriveTarget(i, vx, vy, om);
   }
 
-  public void setDriveVoltages(
-      final double flVolts, final double frVolts, final double blVolts, final double brVolts) {
-    world.setDriveModuleVoltages(flVolts, frVolts, blVolts, brVolts);
+  public void setRobotPose(double x, double y, double yaw) {
+    world.setRobotPose(x, y, yaw);
+  }
+
+  public void setRobotPose(int i, double x, double y, double yaw) {
+    world.setRobotPose(i, x, y, 0.25, yaw, false);
+  }
+
+  public AdvantageScopePoseBridge.TelemetryPose robotPoseBlueOrigin(int i) {
+    return world.robotPoseBlueOrigin(i);
+  }
+
+  public void setDriveVoltages(double fl, double fr, double bl, double br) {
+    world.setDriveModuleVoltages(fl, fr, bl, br);
+  }
+
+  public void setGamePiecePose(int i, double x, double y, double z, boolean zv) {
+    world.setGamePiecePose(i, x, y, z, zv);
+  }
+
+  public void launchGamePiece(
+      int i, double x, double y, double z, double vx, double vy, double vz) {
+    world.launchGamePiece(i, x, y, z, vx, vy, vz);
+  }
+
+  public void parkGamePiece(int i) {
+    world.parkGamePiece(i);
+  }
+
+  public boolean isGamePieceActive(int i) {
+    return world.isGamePieceActive(i);
+  }
+
+  public int gamePieceCount() {
+    return world.gamePieceCount();
+  }
+
+  public AdvantageScopePoseBridge.TelemetryPose gamePiecePoseBlueOrigin(int i) {
+    return world.gamePiecePoseBlueOrigin(i);
+  }
+
+  public List<AdvantageScopePoseBridge.TelemetryPose> activeGamePiecePosesBlueOrigin() {
+    return world.activeGamePiecePosesBlueOrigin();
   }
 
   public void launchFuel(
-      final double x,
-      final double y,
-      final double z,
-      final double vx,
-      final double vy,
-      final double vz,
-      final double spinYRadPerSec) {
+      double x, double y, double z, double vx, double vy, double vz, double spinY) {
     world.launchProjectile(
         new ProjectileAerodynamicsModel.ProjectileFlightState(
             new AerodynamicVector(x, y, z),
             new AerodynamicVector(vx, vy, vz),
-            new AerodynamicVector(0.0, spinYRadPerSec, 0.0)));
+            new AerodynamicVector(0.0, spinY, 0.0)));
   }
 
   public YapsWorldSnapshot stepPeriod() {
@@ -76,7 +129,7 @@ public final class YapsPhysicsSimulator implements AutoCloseable {
     lastSnapshot = snap;
     minBatteryVolts = Math.min(minBatteryVolts, snap.batteryVoltageVolts());
     peakMotorTempCelsius = Math.max(peakMotorTempCelsius, snap.peakMotorWindingTempCelsius());
-    telemetry.publish(snap);
+    telemetry.publishArena(world, snap);
     return snap;
   }
 

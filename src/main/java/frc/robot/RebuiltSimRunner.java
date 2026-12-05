@@ -102,9 +102,11 @@ public final class RebuiltSimRunner {
     robot.getYaece().setOptimizationObjective(OptimizationObjective.RANKING_POINTS);
     robot.setRecordReplay(exportReplay);
 
-    YapsPhysicsSimulator yapsSim = enableYaps ? new YapsPhysicsSimulator(2027L) : null;
+    YapsPhysicsSimulator yapsSim =
+        enableYaps ? new YapsPhysicsSimulator(2027L, robot.getFieldSim().getYapsObstacles()) : null;
     if (yapsSim != null) {
       robot.getSwerve().attachYapsPhysics(yapsSim);
+      robot.getFieldSim().attachYapsPhysics(yapsSim);
     }
     YapsWorldSnapshot lastYapsSnap = null;
     double yapsMinBatt = 13.0;

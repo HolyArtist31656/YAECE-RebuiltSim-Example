@@ -117,6 +117,9 @@ public final class RebuiltFieldSimulator {
   private GamePieceArenaPhysicsSim arenaPhysics;
   private YapsPhysicsSimulator yapsPhysics;
   private final java.util.Deque<double[]> yapsChuteQueue = new java.util.ArrayDeque<>();
+  private int hpBlueReserve = 24, hpRedReserve = 24;
+  private double nextHpActionSec = 24.0;
+  private final java.util.Random hpRng = new java.util.Random(2027L);
 
   private int allyScoredPoints = 0;
   private int opponentScoredPoints = 0;
@@ -647,6 +650,46 @@ public final class RebuiltFieldSimulator {
     if (yapsPhysics != null) {
       List<String> captured = new ArrayList<>();
       yapsPhysics.pollFunnelCaptures(captured);
+      if (simTimeSec >= nextHpActionSec && (hpBlueReserve > 0 || hpRedReserve > 0)) {
+        nextHpActionSec = simTimeSec + 6.5;
+        boolean doThrow = hpRng.nextBoolean();
+        if (hpBlueReserve > 0) {
+          if (doThrow) {
+            hpBlueReserve--;
+            double tx = 4.62 - 0.18, ty = 4.035 - 0.95, tof = 0.92;
+            launchYapsFuel(
+                0.18,
+                0.95,
+                1.35,
+                tx / tof + (hpRng.nextDouble() - 0.5) * 0.7,
+                ty / tof + (hpRng.nextDouble() - 0.5) * 0.7,
+                (1.75 - 1.35 + 0.5 * 9.81 * tof * tof) / tof);
+          } else {
+            int n = Math.min(3, hpBlueReserve);
+            hpBlueReserve -= n;
+            for (int k = 0; k < n; k++)
+              launchYapsFuel(0.20, 0.85 + 0.16 * k, 0.95, 1.35 + 0.2 * k, 0.25, -0.2);
+          }
+        }
+        if (hpRedReserve > 0) {
+          if (doThrow) {
+            hpRedReserve--;
+            double tx = 11.92 - 16.36, ty = 4.035 - 7.12, tof = 0.92;
+            launchYapsFuel(
+                16.36,
+                7.12,
+                1.35,
+                tx / tof + (hpRng.nextDouble() - 0.5) * 0.7,
+                ty / tof + (hpRng.nextDouble() - 0.5) * 0.7,
+                (1.75 - 1.35 + 0.5 * 9.81 * tof * tof) / tof);
+          } else {
+            int n = Math.min(3, hpRedReserve);
+            hpRedReserve -= n;
+            for (int k = 0; k < n; k++)
+              launchYapsFuel(16.34, 7.22 - 0.16 * k, 0.95, -1.35 - 0.2 * k, -0.25, -0.2);
+          }
+        }
+      }
       while (!yapsChuteQueue.isEmpty() && yapsChuteQueue.peekFirst()[0] <= simTimeSec) {
         double[] c = yapsChuteQueue.removeFirst();
         launchYapsFuel(c[1], c[2], 0.85, c[3], c[4], -0.35);

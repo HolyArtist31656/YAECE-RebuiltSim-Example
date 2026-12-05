@@ -49,7 +49,23 @@ public final class YapsFlexFieldAssetInstaller {
         float[] s = specs[i];
         writeBoxGlb(root.resolve("model_" + i + ".glb"), s[0], s[1], s[2], s[3], s[4], s[5], s[6]);
         if (i > 0) comps.append(",");
-        comps.append("{\"zeroedRotations\":[],\"zeroedPosition\":[0,0,0]}");
+        String[] zRot = {
+          "",
+          "",
+          "",
+          "",
+          "{\"axis\":\"y\",\"degrees\":25.8}",
+          "{\"axis\":\"y\",\"degrees\":-25.8}",
+          "{\"axis\":\"x\",\"degrees\":-25.8}",
+          "{\"axis\":\"x\",\"degrees\":25.8}",
+          "",
+          "{\"axis\":\"y\",\"degrees\":25.8}",
+          "{\"axis\":\"y\",\"degrees\":-25.8}",
+          "{\"axis\":\"x\",\"degrees\":-25.8}",
+          "{\"axis\":\"x\",\"degrees\":25.8}",
+          ""
+        };
+        comps.append("{\"zeroedRotations\":[" + zRot[i] + "],\"zeroedPosition\":[0,0,0]}");
       }
       String cfg =
           "{\"name\":\"YAPS Flex Field\",\"isFTC\":false,\"rotations\":[],\"position\":[0,0,0],\"cameras\":[],\"components\":["

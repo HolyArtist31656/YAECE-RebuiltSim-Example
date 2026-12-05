@@ -117,6 +117,12 @@ public final class YapsPhysicsSimulator implements AutoCloseable {
 
   public void launchFuel(
       double x, double y, double z, double vx, double vy, double vz, double spinY) {
+    for (int k = 0; k < world.gamePieceCount(); k++) {
+      if (!world.isGamePieceActive(k)) {
+        world.launchGamePiece(k, x, y, z, vx, vy, vz);
+        break;
+      }
+    }
     world.launchProjectile(
         new ProjectileAerodynamicsModel.ProjectileFlightState(
             new AerodynamicVector(x, y, z),

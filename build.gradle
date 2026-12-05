@@ -124,3 +124,7 @@ tasks.register('runWaypointCBenchmarksZgc', JavaExec) {
   jvmArgs = ['-XX:+UseZGC', '-XX:+UseCompactObjectHeaders', '-Xmx256m']
   args = ['WaypointCHotLoopBenchmark', '-prof', 'gc']
 }
+
+configurations.all {
+  resolutionStrategy.cacheChangingModulesFor 0, 'seconds'
+}

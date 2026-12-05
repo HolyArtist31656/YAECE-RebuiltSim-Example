@@ -5,13 +5,19 @@ package frc.robot;
 
 import frc.robot.sim.RebuiltShiftSchedule;
 import frc.robot.sim.YacSim3dVisualizer;
+import frc.robot.sim.YapsFlexFieldAssetInstaller;
 import frc.robot.sim.YapsPhysicsSimulator;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.regex.Pattern;
+import org.wpilib.math.geometry.Pose3d;
+import org.wpilib.math.geometry.Quaternion;
+import org.wpilib.math.geometry.Rotation3d;
+import org.wpilib.math.geometry.Translation3d;
 import org.wpilib.networktables.NetworkTableInstance;
+import org.wpilib.networktables.StructPublisher;
 import yaece.console.PlayMode;
 import yaece.ledger.OptimizationObjective;
 import yaece.replay.YaeceInputRecorder;
@@ -107,8 +113,23 @@ public final class RebuiltSimRunner {
     if (yapsSim != null) {
       robot.getSwerve().attachYapsPhysics(yapsSim);
       robot.getFieldSim().attachYapsPhysics(yapsSim);
+      if (nt4) YapsFlexFieldAssetInstaller.install();
     }
     YapsWorldSnapshot lastYapsSnap = null;
+    StructPublisher<Pose3d> darwin3dPub =
+        (yapsSim != null && nt4)
+            ? NetworkTableInstance.getDefault()
+                .getTable("YACSim")
+                .getStructTopic("RobotPose3d", Pose3d.struct)
+                .publish()
+            : null;
+    StructPublisher<Pose3d> flexOriginPub =
+        (yapsSim != null && nt4)
+            ? NetworkTableInstance.getDefault()
+                .getTable("YAPS")
+                .getStructTopic("FlexFieldOrigin", Pose3d.struct)
+                .publish()
+            : null;
     double yapsMinBatt = 13.0;
     double yapsMaxTemp = 22.0;
     int yapsShots = 0;
@@ -156,15 +177,24 @@ public final class RebuiltSimRunner {
 
         TacticalRecommendation rec = robot.stepPeriodic(dt);
 
+        if (darwin3dPub != null && yapsSim.getLastSnapshot() != null) {
+          var bp = yapsSim.getLastSnapshot().robotPoseBlueOrigin();
+          darwin3dPub.set(
+              new Pose3d(
+                  new Translation3d(
+                      bp.xMeters(), bp.yMeters(), Math.max(0.0, bp.zMeters() - 0.150)),
+                  new Rotation3d(new Quaternion(bp.qw(), bp.qx(), bp.qy(), bp.qz()))));
+        }
+        if (flexOriginPub != null) flexOriginPub.set(new Pose3d());
         if (yapsSim != null) {
           int curScored = robot.getTotalSelfScored();
           if (curScored > prevScored) {
             var pose = robot.getSwerve().getPose2d();
-            double hx = 4.62, hy = 4.035, hz = 2.12, z0 = 0.78;
+            double hx = 4.62, hy = 4.035, hz = 1.48, z0 = 0.78;
             double dx = hx - pose.getX(), dy = hy - pose.getY(), dist = Math.hypot(dx, dy);
-            double tof = Math.max(0.50, Math.min(0.88, dist / 5.2));
-            double svx = 1.04 * dx / tof, svy = 1.04 * dy / tof;
-            double svz = 1.04 * (hz - z0 + 0.5 * 9.81 * tof * tof) / tof;
+            double tof = Math.max(0.68, Math.min(1.02, dist / 3.6));
+            double svx = 1.015 * dx / tof, svy = 1.015 * dy / tof;
+            double svz = (hz - z0 + 0.5 * 9.81 * tof * tof) / tof;
             yapsSim.launchFuel(pose.getX(), pose.getY(), z0, svx, svy, svz, -45.0);
             yapsShots++;
             prevScored = curScored;

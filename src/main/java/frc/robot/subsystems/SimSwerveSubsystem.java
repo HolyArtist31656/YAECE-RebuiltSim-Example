@@ -83,7 +83,10 @@ public final class SimSwerveSubsystem {
             resolvedPosition.getX(), resolvedPosition.getY(), heading, frontIntakeExtensionM);
     this.pose = new Pose2d(clamped, pose.getRotation());
     if (yapsPhysics != null) {
-      var yp = yapsPhysics.robotPoseBlueOrigin(0); if (Math.hypot(yp.xMeters() - clamped.getX(), yp.yMeters() - clamped.getY()) > 0.60) { yapsPhysics.setRobotPose(clamped.getX(), clamped.getY(), heading); }
+      var yp = yapsPhysics.robotPoseBlueOrigin(0);
+      if (Math.hypot(yp.xMeters() - clamped.getX(), yp.yMeters() - clamped.getY()) > 0.60) {
+        yapsPhysics.setRobotPose(clamped.getX(), clamped.getY(), heading);
+      }
     }
   }
 

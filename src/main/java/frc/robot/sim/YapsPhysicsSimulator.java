@@ -59,7 +59,8 @@ public final class YapsPhysicsSimulator implements AutoCloseable {
                         FUEL_POOL_SIZE,
                         RebuiltFieldSimulator.FUEL_RADIUS_M,
                         0.27,
-                        obstacles, fieldSpec))
+                        obstacles,
+                        fieldSpec))
             .orElseGet(
                 () ->
                     YapsWorld.createHeadlessArena(
@@ -126,17 +127,21 @@ public final class YapsPhysicsSimulator implements AutoCloseable {
 
   public void launchFuel(
       double x, double y, double z, double vx, double vy, double vz, double spinY) {
+    boolean launched = false;
     for (int k = 0; k < world.gamePieceCount(); k++) {
       if (!world.isGamePieceActive(k)) {
         world.launchGamePiece(k, x, y, z, vx, vy, vz);
+        launched = true;
         break;
       }
     }
-    world.launchProjectile(
-        new ProjectileAerodynamicsModel.ProjectileFlightState(
-            new AerodynamicVector(x, y, z),
-            new AerodynamicVector(vx, vy, vz),
-            new AerodynamicVector(0.0, spinY, 0.0)));
+    if (!launched) {
+      world.launchProjectile(
+          new ProjectileAerodynamicsModel.ProjectileFlightState(
+              new AerodynamicVector(x, y, z),
+              new AerodynamicVector(vx, vy, vz),
+              new AerodynamicVector(0.0, spinY, 0.0)));
+    }
   }
 
   public YapsWorldSnapshot stepPeriod() {

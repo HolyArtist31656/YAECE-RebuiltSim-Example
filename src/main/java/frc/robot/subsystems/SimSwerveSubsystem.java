@@ -82,6 +82,9 @@ public final class SimSwerveSubsystem {
         clampInsideWallsForHeading(
             resolvedPosition.getX(), resolvedPosition.getY(), heading, frontIntakeExtensionM);
     this.pose = new Pose2d(clamped, pose.getRotation());
+    if (yapsPhysics != null) {
+      yapsPhysics.setRobotPose(clamped.getX(), clamped.getY(), heading);
+    }
   }
 
   /** Clamps Darwin's 33"x34" bumper + optional front intake extension strictly inside [0,16.54]x[0,8.21]. */

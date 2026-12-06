@@ -164,6 +164,7 @@ public final class RebuiltSimRunner {
 
     try {
       for (int tick = 1; tick <= totalTicks; tick++) {
+        long tickStartMs = System.currentTimeMillis();
         double t = tick * dt;
 
         if (Math.abs(t - 135.0) < 1e-6) {
@@ -248,7 +249,8 @@ public final class RebuiltSimRunner {
         }
 
         if (realtime) {
-          Thread.sleep(20L);
+          long rem = 20L - (System.currentTimeMillis() - tickStartMs);
+          if (rem > 0) Thread.sleep(rem);
         }
       }
       if (yacSim != null) {

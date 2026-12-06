@@ -287,10 +287,10 @@ public final class RebuiltFieldSimulator {
       yaps.setRobotPose(i + 1, a.pos.getX(), a.pos.getY(), 0.0);
     }
     int idx = 0;
-    for (int c = 0; c < 10 && idx < yaps.gamePieceCount(); c++)
-      for (int r = 0; r < 12 && idx < yaps.gamePieceCount(); r++)
+    for (int c = 0; c < 15 && idx < yaps.gamePieceCount(); c++)
+      for (int r = 0; r < 24 && idx < yaps.gamePieceCount(); r++)
         yaps.setGamePiecePose(
-            idx++, 7.5275 + c * 0.165, 3.1275 + r * 0.165, FUEL_RADIUS_M + 0.005, true);
+            idx++, 7.15 + c * 0.160, 2.195 + r * 0.160, FUEL_RADIUS_M + 0.005, true);
     for (int c = 0; c < 4 && idx < yaps.gamePieceCount(); c++)
       for (int r = 0; r < 6 && idx < yaps.gamePieceCount(); r++)
         yaps.setGamePiecePose(

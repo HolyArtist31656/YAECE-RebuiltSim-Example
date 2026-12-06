@@ -23,7 +23,7 @@ import yaps.core.sensors.BodyFrameImuPreset;
 /** Live 6-robot + 120-FUEL MuJoCo 4.1.0 YAPS arena bridge with AdvantageScope v27 Pose3d.struct telemetry. */
 public final class YapsPhysicsSimulator implements AutoCloseable {
   public static final int ROBOT_COUNT = 6;
-  public static final int FUEL_POOL_SIZE = 216;
+  public static final int FUEL_POOL_SIZE = 504;
   private final ArenaFieldSpec fieldSpec;
   private final YapsWorld world;
   private final YapsAdvantageScopeTelemetry telemetry;
@@ -45,9 +45,7 @@ public final class YapsPhysicsSimulator implements AutoCloseable {
             .withImu(BodyFrameImuPreset.PIGEON_TWO)
             .withDeterministicSeed(seed)
             .build();
-    this.fieldSpec =
-        ArenaFieldSpec.rebuilt2026Default(
-            RebuiltFieldSimulator.FIELD_LENGTH_M, RebuiltFieldSimulator.FIELD_WIDTH_M);
+    this.fieldSpec = ArenaFieldSpec.rebuilt2026Default(RebuiltFieldSimulator.FIELD_LENGTH_M, 8.07);
     Optional<Path> lib = YapsNativeLoader.resolveLibraryPath();
     this.world =
         lib.map(

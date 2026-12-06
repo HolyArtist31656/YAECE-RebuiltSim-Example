@@ -190,9 +190,9 @@ public final class RebuiltSimRunner {
           int curScored = robot.getTotalSelfScored();
           if (curScored > prevScored) {
             var pose = robot.getSwerve().getPose2d();
-            double hx = 4.62, hy = 4.035, hz = 1.48, z0 = 0.78;
+            double hx = 4.62, hy = 4.035, hz = 1.94, z0 = 0.78;
             double dx = hx - pose.getX(), dy = hy - pose.getY(), dist = Math.hypot(dx, dy);
-            double tof = Math.max(0.68, Math.min(1.02, dist / 3.6));
+            double tof = Math.max(0.84, Math.min(1.18, dist / 3.1));
             double svx = 1.015 * dx / tof, svy = 1.015 * dy / tof;
             double svz = (hz - z0 + 0.5 * 9.81 * tof * tof) / tof;
             yapsSim.launchFuel(pose.getX(), pose.getY(), z0, svx, svy, svz, -45.0);
@@ -210,6 +210,15 @@ public final class RebuiltSimRunner {
               robot.getTotalSelfScored(),
               robot.getMechanism().getHeldFuelCount(),
               t);
+        }
+        if (yapsSim != null && darwin3dPub != null) {
+          var yp = yapsSim.robotPoseBlueOrigin(0);
+          darwin3dPub.set(
+              new Pose3d(
+                  yp.xMeters(),
+                  yp.yMeters(),
+                  yp.zMeters() - 0.150,
+                  new Rotation3d(new Quaternion(yp.qw(), yp.qx(), yp.qy(), yp.qz()))));
         }
 
         if (tick % 500 == 0 || tick == 1) {

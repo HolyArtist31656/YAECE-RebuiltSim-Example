@@ -884,13 +884,118 @@ public final class RebuiltFieldSimulator {
     return best;
   }
 
+  private double beliefNeutralNorth = 180.0;
+  private double beliefNeutralSouth = 180.0;
+  private double lastBeliefTimeSec = 0.0;
+
+  public void reportSelfScoredFuel(int count) {
+    if (count > 0) {
+      beliefNeutralNorth = Math.min(200.0, beliefNeutralNorth + 0.5 * count);
+      beliefNeutralSouth = Math.min(200.0, beliefNeutralSouth + 0.5 * count);
+    }
+  }
+
   public List<GamePieceObservation6DoF> observeGamePieces(double timestampSec) {
     Pose3d[] poses = getActiveFuelPoses3d();
-    List<GamePieceObservation6DoF> out = new ArrayList<>(poses.length);
-    for (Pose3d pose : poses) {
-      out.add(GamePieceObservation6DoF.field6DoF(0, pose, 0.95, timestampSec));
+    if (yapsPhysics == null) {
+      List<GamePieceObservation6DoF> out = new ArrayList<>(poses.length);
+      for (Pose3d pose : poses) {
+        out.add(GamePieceObservation6DoF.field6DoF(0, pose, 0.95, timestampSec));
+      }
+      return out;
+    }
+    var dp = yapsPhysics.robotPoseBlueOrigin(0);
+    double rx = dp.xMeters(), ry = dp.yMeters();
+    double dtB = Math.max(0.0, Math.min(0.5, timestampSec - lastBeliefTimeSec));
+    lastBeliefTimeSec = timestampSec;
+    beliefNeutralNorth = Math.max(0.0, beliefNeutralNorth - 1.1 * dtB);
+    beliefNeutralSouth = Math.max(0.0, beliefNeutralSouth - 1.1 * dtB);
+
+    List<Pose3d> localVis = new ArrayList<>();
+    List<Pose3d> dsVis = new ArrayList<>();
+    for (Pose3d p : poses) {
+      double x = p.getX(), y = p.getY(), z = p.getZ();
+      if (z > 0.60 || x > 11.92) continue;
+      if (Math.hypot(x - rx, y - ry) <= 6.0 && !isOccludedByHub(rx, ry, x, y)) {
+        localVis.add(p);
+      } else if (x <= 4.62 && !isOccludedByHub(0.0, 4.035, x, y)) {
+        dsVis.add(p);
+      }
+    }
+    localVis.sort(
+        java.util.Comparator.comparingDouble(p -> Math.hypot(p.getX() - rx, p.getY() - ry)));
+    dsVis.sort(java.util.Comparator.comparingDouble(p -> Math.hypot(p.getX() - rx, p.getY() - ry)));
+
+    List<GamePieceObservation6DoF> out = new ArrayList<>(38);
+    int allianceVis = 0, seenNorth = 0, seenSouth = 0;
+    int localCap = Math.min(24, localVis.size());
+    for (int i = 0; i < localCap; i++) {
+      Pose3d p = localVis.get(i);
+      out.add(GamePieceObservation6DoF.field6DoF(0, p, 0.95, timestampSec));
+      if (p.getX() <= 4.62) allianceVis++;
+      else if (p.getY() >= 4.035) seenNorth++;
+      else seenSouth++;
+    }
+    int dsCap = Math.min(12, dsVis.size());
+    for (int i = 0; i < dsCap; i++) {
+      Pose3d p = dsVis.get(i);
+      out.add(GamePieceObservation6DoF.field6DoF(0, p, 0.90, timestampSec));
+      allianceVis++;
+    }
+    if (Math.hypot(rx - 8.27, ry - 5.65) <= 5.5) {
+      beliefNeutralNorth = 0.85 * beliefNeutralNorth + 0.15 * Math.min(180.0, seenNorth * 4.0);
+    }
+    if (Math.hypot(rx - 8.27, ry - 2.40) <= 5.5) {
+      beliefNeutralSouth = 0.85 * beliefNeutralSouth + 0.15 * Math.min(180.0, seenSouth * 4.0);
+    }
+    double maxNeutralBelief = Math.max(beliefNeutralNorth, beliefNeutralSouth);
+    if (allianceVis <= 4 || maxNeutralBelief >= 3.0 * allianceVis + 6.0) {
+      boolean preferNorth = beliefNeutralNorth >= beliefNeutralSouth;
+      if ((preferNorth && seenNorth == 0) || (!preferNorth && seenSouth == 0)) {
+        Pose3d frontier =
+            new Pose3d(
+                6.20,
+                preferNorth ? 5.65 : 2.40,
+                FUEL_RADIUS_M,
+                new org.wpilib.math.geometry.Rotation3d());
+        out.add(GamePieceObservation6DoF.field6DoF(0, frontier, 0.65, timestampSec));
+      }
     }
     return out;
+  }
+
+  private static boolean isOccludedByHub(double x1, double y1, double x2, double y2) {
+    return segmentIntersectsAabb(x1, y1, x2, y2, 4.04, 3.455, 5.20, 4.615)
+        || segmentIntersectsAabb(x1, y1, x2, y2, 11.34, 3.455, 12.50, 4.615);
+  }
+
+  private static boolean segmentIntersectsAabb(
+      double x1,
+      double y1,
+      double x2,
+      double y2,
+      double minX,
+      double minY,
+      double maxX,
+      double maxY) {
+    double dx = x2 - x1, dy = y2 - y1, tMin = 0.0, tMax = 1.0;
+    if (Math.abs(dx) < 1e-9) {
+      if (x1 < minX || x1 > maxX) return false;
+    } else {
+      double t1 = (minX - x1) / dx, t2 = (maxX - x1) / dx;
+      tMin = Math.max(tMin, Math.min(t1, t2));
+      tMax = Math.min(tMax, Math.max(t1, t2));
+      if (tMin > tMax) return false;
+    }
+    if (Math.abs(dy) < 1e-9) {
+      if (y1 < minY || y1 > maxY) return false;
+    } else {
+      double t1 = (minY - y1) / dy, t2 = (maxY - y1) / dy;
+      tMin = Math.max(tMin, Math.min(t1, t2));
+      tMax = Math.min(tMax, Math.max(t1, t2));
+      if (tMin > tMax) return false;
+    }
+    return true;
   }
 
   public List<RobotObservation> observeOtherRobots(double elapsedSec, double timestampSec) {

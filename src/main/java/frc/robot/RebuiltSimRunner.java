@@ -198,6 +198,7 @@ public final class RebuiltSimRunner {
             double svz = (hz - z0 + 0.5 * 9.81 * tof * tof) / tof;
             yapsSim.launchFuel(pose.getX(), pose.getY(), z0, svx, svy, svz, -45.0);
             yapsShots++;
+            robot.getFieldSim().reportSelfScoredFuel(curScored - prevScored);
             prevScored = curScored;
           }
         }

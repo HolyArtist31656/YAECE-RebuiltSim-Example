@@ -269,12 +269,12 @@ public final class RebuiltFieldSimulator {
   public List<yaps.core.runtime.YapsWorld.ArenaObstacle> getYapsObstacles() {
     List<yaps.core.runtime.YapsWorld.ArenaObstacle> out = new ArrayList<>();
     for (ObstacleRect r : staticObstacles) {
-      double cx = 0.5 * (r.minX() + r.maxX()), cy = 0.5 * (r.minY() + r.maxY());
-      if (Math.abs(cy - 4.035) < 0.8 && (Math.abs(cx - 4.62) < 0.8 || Math.abs(cx - 11.92) < 0.8))
-        continue;
-      out.add(
-          new yaps.core.runtime.YapsWorld.ArenaObstacle(
-              r.minX(), r.minY(), r.maxX(), r.maxY(), OBSTACLE_MAX_Z_M));
+      double cx = 0.5 * (r.minX() + r.maxX());
+      if (cx < 1.5 || cx > FIELD_LENGTH_M - 1.5) {
+        out.add(
+            new yaps.core.runtime.YapsWorld.ArenaObstacle(
+                r.minX(), r.minY(), r.maxX(), r.maxY(), OBSTACLE_MAX_Z_M));
+      }
     }
     return out;
   }

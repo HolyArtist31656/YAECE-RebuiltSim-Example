@@ -11,11 +11,13 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.regex.Pattern;
+import org.wpilib.datalog.DataLogBackgroundWriter;
 import org.wpilib.math.geometry.Pose3d;
 import org.wpilib.math.geometry.Quaternion;
 import org.wpilib.math.geometry.Rotation3d;
-import org.wpilib.math.geometry.Translation3d;
 import org.wpilib.networktables.NetworkTableInstance;
 import org.wpilib.networktables.StructPublisher;
 import yaece.console.PlayMode;
@@ -78,9 +80,18 @@ public final class RebuiltSimRunner {
       }
     }
 
+    DataLogBackgroundWriter wpilog = null;
+    int ntLogHandle = 0;
     if (nt4) {
       preloadWindowsNt4Natives();
       NetworkTableInstance.getDefault().startServer();
+      Path logsDir = Path.of("logs");
+      Files.createDirectories(logsDir);
+      DateTimeFormatter fmt = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss");
+      String logName = "yaps_rebuilt_" + LocalDateTime.now().format(fmt) + ".wpilog";
+      wpilog = new DataLogBackgroundWriter(logsDir.toString(), logName);
+      ntLogHandle = NetworkTableInstance.getDefault().startEntryDataLog(wpilog, "", "NT:");
+      System.out.println("[WPILOG] Recording to " + logsDir.resolve(logName).toAbsolutePath());
       System.out.println(
           "[NT4] AdvantageScope server listening on 127.0.0.1:5810 (waiting 3s for client...)");
       Thread.sleep(3000L);
@@ -116,13 +127,7 @@ public final class RebuiltSimRunner {
       if (nt4) YapsFlexFieldAssetInstaller.install();
     }
     YapsWorldSnapshot lastYapsSnap = null;
-    StructPublisher<Pose3d> darwin3dPub =
-        (yapsSim != null && nt4)
-            ? NetworkTableInstance.getDefault()
-                .getTable("YACSim")
-                .getStructTopic("RobotPose3d", Pose3d.struct)
-                .publish()
-            : null;
+
     StructPublisher<Pose3d> flexOriginPub =
         (yapsSim != null && nt4)
             ? NetworkTableInstance.getDefault()
@@ -163,8 +168,8 @@ public final class RebuiltSimRunner {
     int totalTicks = (int) Math.round(RebuiltShiftSchedule.MATCH_DURATION_SEC / dt);
 
     try {
+      long simStartMs = System.currentTimeMillis();
       for (int tick = 1; tick <= totalTicks; tick++) {
-        long tickStartMs = System.currentTimeMillis();
         double t = tick * dt;
 
         if (Math.abs(t - 135.0) < 1e-6) {
@@ -178,14 +183,6 @@ public final class RebuiltSimRunner {
 
         TacticalRecommendation rec = robot.stepPeriodic(dt);
 
-        if (darwin3dPub != null && yapsSim.getLastSnapshot() != null) {
-          var bp = yapsSim.getLastSnapshot().robotPoseBlueOrigin();
-          darwin3dPub.set(
-              new Pose3d(
-                  new Translation3d(
-                      bp.xMeters(), bp.yMeters(), Math.max(0.0, bp.zMeters() - 0.150)),
-                  new Rotation3d(new Quaternion(bp.qw(), bp.qx(), bp.qy(), bp.qz()))));
-        }
         if (flexOriginPub != null) flexOriginPub.set(new Pose3d());
         if (yapsSim != null) {
           int curScored = robot.getTotalSelfScored();
@@ -204,6 +201,11 @@ public final class RebuiltSimRunner {
         }
 
         if (yacSim != null) {
+          if (yapsSim != null) {
+            var yp = yapsSim.robotPoseBlueOrigin(0);
+            yacSim.setExternalChassisRotation(
+                new Rotation3d(new Quaternion(yp.qw(), yp.qx(), yp.qy(), yp.qz())));
+          }
           yacSim.step(
               dt,
               robot.getSwerve().getPose2d(),
@@ -212,15 +214,6 @@ public final class RebuiltSimRunner {
               robot.getTotalSelfScored(),
               robot.getMechanism().getHeldFuelCount(),
               t);
-        }
-        if (yapsSim != null && darwin3dPub != null) {
-          var yp = yapsSim.robotPoseBlueOrigin(0);
-          darwin3dPub.set(
-              new Pose3d(
-                  yp.xMeters(),
-                  yp.yMeters(),
-                  yp.zMeters() - 0.150,
-                  new Rotation3d(new Quaternion(yp.qw(), yp.qx(), yp.qy(), yp.qz()))));
         }
 
         if (tick % 500 == 0 || tick == 1) {
@@ -250,8 +243,11 @@ public final class RebuiltSimRunner {
         }
 
         if (realtime) {
-          long rem = 20L - (System.currentTimeMillis() - tickStartMs);
-          if (rem > 0) Thread.sleep(rem);
+          long deadlineMs = simStartMs + Math.round(tick * dt * 1000.0);
+          long rem = deadlineMs - System.currentTimeMillis();
+          if (rem > 0) {
+            Thread.sleep(rem);
+          }
         }
       }
       if (yacSim != null) {
@@ -282,6 +278,11 @@ public final class RebuiltSimRunner {
             yacSim.getBallisticsSim().getScoredCount(),
             yacSim.getCollisionTicks());
         yacSim.close();
+      }
+      if (wpilog != null) {
+        NetworkTableInstance.getDefault().stopEntryDataLog(ntLogHandle);
+        wpilog.flush();
+        wpilog.close();
       }
     }
 

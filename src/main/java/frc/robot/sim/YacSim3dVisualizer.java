@@ -75,6 +75,7 @@ public final class YacSim3dVisualizer implements AutoCloseable {
   private Pose2d prevPose = null;
   private volatile Pose2d currentPose = new Pose2d();
   private volatile Pose2d truthPose = new Pose2d();
+  private volatile Rotation3d externalChassisRotation = null;
   private volatile double turretYawRad = 0.0;
   private volatile double hoodPitchRad = STOWED_HOOD_PITCH_RAD;
   private volatile double shooterAngleRad = 0.0;
@@ -203,7 +204,10 @@ public final class YacSim3dVisualizer implements AutoCloseable {
               GEARS_2181_WHEEL_RADIUS,
               corners,
               () -> currentPose,
-              () -> new Rotation3d(0.0, 0.0, currentPose.getRotation().getRadians()),
+              () ->
+                  externalChassisRotation != null
+                      ? externalChassisRotation
+                      : new Rotation3d(0.0, 0.0, currentPose.getRotation().getRadians()),
               () -> modulePositions);
       cfg.withDrivetrain(dt);
     }
@@ -240,7 +244,10 @@ public final class YacSim3dVisualizer implements AutoCloseable {
             DEFAULT_WHEEL_RADIUS,
             corners,
             () -> currentPose,
-            () -> new Rotation3d(0.0, 0.0, currentPose.getRotation().getRadians()),
+            () ->
+                externalChassisRotation != null
+                    ? externalChassisRotation
+                    : new Rotation3d(0.0, 0.0, currentPose.getRotation().getRadians()),
             () -> modulePositions);
 
     return new CadRobotConfig("YAECE_Rebuilt_3D")
@@ -677,6 +684,10 @@ public final class YacSim3dVisualizer implements AutoCloseable {
       Translation3d backspin,
       double muzzleYawRad,
       double muzzlePitchRad) {}
+
+  public void setExternalChassisRotation(Rotation3d rotation3d) {
+    this.externalChassisRotation = rotation3d;
+  }
 
   public CadRobotSimulator getCadSimulator() {
     return cadSimulator;

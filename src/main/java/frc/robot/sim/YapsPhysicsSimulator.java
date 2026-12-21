@@ -5,6 +5,7 @@ package frc.robot.sim;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import org.wpilib.networktables.NetworkTableInstance;
 import yaps.adapters.wpilib.YapsAdvantageScopeTelemetry;
@@ -30,6 +31,11 @@ public final class YapsPhysicsSimulator implements AutoCloseable {
   private YapsWorldSnapshot lastSnapshot;
   private double minBatteryVolts = 13.0;
   private double peakMotorTempCelsius = 22.0;
+  private int flippedRobotTicks = 0;
+  private int severeTiltTicks = 0;
+  private double maxRobotFloorZMeters = 0.0;
+  private double maxPerimeterFlexMm = 0.0;
+  private boolean gatePrinted = false;
 
   public YapsPhysicsSimulator(final long seed) {
     this(seed, List.of());
@@ -40,7 +46,7 @@ public final class YapsPhysicsSimulator implements AutoCloseable {
         RobotSimulationConfig.builder()
             .withYassSwerve(SwerveWheelPreset.BILLET_BLUE_NITRILE, 55.0, 0.58)
             .withDriveMotor(BrushlessMotorPreset.KRAKEN_X60_FOC)
-            .withDriveCurrentLimits(80.0, 60.0)
+            .withDriveCurrentLimits(60.0, 40.0)
             .withBrownoutVoltageVolts(6.8)
             .withImu(BodyFrameImuPreset.PIGEON_TWO)
             .withDeterministicSeed(seed)
@@ -63,7 +69,9 @@ public final class YapsPhysicsSimulator implements AutoCloseable {
                 () ->
                     YapsWorld.createHeadlessArena(
                         cfg, ROBOT_COUNT, FUEL_POOL_SIZE, RebuiltFieldSimulator.FUEL_RADIUS_M));
-    this.telemetry = YapsAdvantageScopeTelemetry.create(NetworkTableInstance.getDefault(), "YAPS");
+    this.telemetry =
+        YapsAdvantageScopeTelemetry.create(NetworkTableInstance.getDefault(), "YAPS")
+            .withBlueOriginCompact(7);
   }
 
   public void setHolonomicDriveTarget(double vx, double vy, double omega) {
@@ -125,10 +133,17 @@ public final class YapsPhysicsSimulator implements AutoCloseable {
 
   public void launchFuel(
       double x, double y, double z, double vx, double vy, double vz, double spinY) {
+    double safeZ = z;
+    for (int r = 0; r < ROBOT_COUNT; r++) {
+      AdvantageScopePoseBridge.TelemetryPose rp = world.robotPoseBlueOrigin(r);
+      if (Math.hypot(x - rp.xMeters(), y - rp.yMeters()) < 0.55) {
+        safeZ = Math.max(safeZ, rp.zMeters() + 0.17 + RebuiltFieldSimulator.FUEL_RADIUS_M);
+      }
+    }
     boolean launched = false;
     for (int k = 0; k < world.gamePieceCount(); k++) {
       if (!world.isGamePieceActive(k)) {
-        world.launchGamePiece(k, x, y, z, vx, vy, vz);
+        world.launchGamePiece(k, x, y, safeZ, vx, vy, vz);
         launched = true;
         break;
       }
@@ -136,7 +151,7 @@ public final class YapsPhysicsSimulator implements AutoCloseable {
     if (!launched) {
       world.launchProjectile(
           new ProjectileAerodynamicsModel.ProjectileFlightState(
-              new AerodynamicVector(x, y, z),
+              new AerodynamicVector(x, y, safeZ),
               new AerodynamicVector(vx, vy, vz),
               new AerodynamicVector(0.0, spinY, 0.0)));
     }
@@ -147,8 +162,37 @@ public final class YapsPhysicsSimulator implements AutoCloseable {
     lastSnapshot = snap;
     minBatteryVolts = Math.min(minBatteryVolts, snap.batteryVoltageVolts());
     peakMotorTempCelsius = Math.max(peakMotorTempCelsius, snap.peakMotorWindingTempCelsius());
+    maxPerimeterFlexMm = Math.max(maxPerimeterFlexMm, world.maxPerimeterFlexMeters() * 1000.0);
+    for (int r = 0; r < ROBOT_COUNT; r++) {
+      AdvantageScopePoseBridge.TelemetryPose rp = world.robotPoseBlueOrigin(r);
+      double floorZ = rp.zMeters() - 0.150;
+      if (floorZ > maxRobotFloorZMeters) {
+        maxRobotFloorZMeters = floorZ;
+      }
+      double upZ = 1.0 - 2.0 * (rp.qx() * rp.qx() + rp.qy() * rp.qy());
+      if (upZ < 0.0) {
+        flippedRobotTicks++;
+      }
+      if (upZ < 0.50) {
+        severeTiltTicks++;
+      }
+    }
     telemetry.publishArena(world, snap);
+    if (!gatePrinted && snap.simulatedTimeSeconds() >= 159.99) {
+      printGateSummary();
+    }
     return snap;
+  }
+
+  private void printGateSummary() {
+    gatePrinted = true;
+    System.out.printf(
+        Locale.ROOT,
+        "[YAPS Physics Gate] Flips=%d | SevereTilts=%d | MaxRobotFloorZ=%.3fm | MaxPerimFlex=%.2fmm%n",
+        flippedRobotTicks,
+        severeTiltTicks,
+        maxRobotFloorZMeters,
+        maxPerimeterFlexMm);
   }
 
   public YapsWorldSnapshot getLastSnapshot() {
@@ -165,6 +209,9 @@ public final class YapsPhysicsSimulator implements AutoCloseable {
 
   @Override
   public void close() {
+    if (!gatePrinted) {
+      printGateSummary();
+    }
     telemetry.close();
     world.close();
   }

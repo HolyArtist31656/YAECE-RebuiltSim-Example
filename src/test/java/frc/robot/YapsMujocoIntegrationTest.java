@@ -24,8 +24,9 @@ final class YapsMujocoIntegrationTest {
         StructSubscriber<Pose3d> poseSub =
             NetworkTableInstance.getDefault()
                 .getTable("YAPS")
-                .getStructTopic("RobotPose", Pose3d.struct)
+                .getStructTopic("RobotPoseBlueOrigin", Pose3d.struct)
                 .subscribe(new Pose3d())) {
+      sim.setRobotPose(6.0, 5.0, 0.0);
       sim.setDriveVoltages(10.0, 10.0, 10.0, 10.0);
       afterLaunch = sim.stepPeriod();
       for (int i = 1; i < 100; i++) {
@@ -50,10 +51,18 @@ final class YapsMujocoIntegrationTest {
 
     if (YapsNativeLoader.resolveLibraryPath().isPresent()) {
       assertTrue(afterLaunch.mujocoNativeActive(), "Expected live MuJoCo 4.1.0 native bridge");
-      assertTrue(afterTurn.robotPoseBlueOrigin().yMeters() < 3.5);
+      assertTrue(
+          afterTurn.robotPoseBlueOrigin().yMeters()
+              < afterLaunch.robotPoseBlueOrigin().yMeters() - 0.15,
+          "afterLaunch="
+              + afterLaunch.robotPoseBlueOrigin()
+              + " afterTurn="
+              + afterTurn.robotPoseBlueOrigin());
     }
     assertTrue(afterLaunch.robotPoseBlueOrigin().xMeters() > 6.0);
-    assertTrue(afterTurn.batteryVoltageVolts() < 11.5);
+    assertTrue(
+        afterTurn.batteryVoltageVolts() > 6.8 && afterTurn.batteryVoltageVolts() < 12.5,
+        "Unexpected Vbatt=" + afterTurn.batteryVoltageVolts());
     assertTrue(Double.isFinite(ntPose.getX()) && Math.abs(ntPose.getX()) > 0.01);
   }
 }

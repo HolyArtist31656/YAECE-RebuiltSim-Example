@@ -3,6 +3,9 @@
 
 package frc.robot;
 
+import static org.wpilib.units.Units.Celsius;
+import static org.wpilib.units.Units.Volts;
+
 import frc.robot.sim.RebuiltShiftSchedule;
 import frc.robot.sim.YacSim3dVisualizer;
 import frc.robot.sim.YapsFlexFieldAssetInstaller;
@@ -16,8 +19,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.regex.Pattern;
 import org.wpilib.datalog.DataLogBackgroundWriter;
 import org.wpilib.math.geometry.Pose3d;
-import org.wpilib.math.geometry.Quaternion;
-import org.wpilib.math.geometry.Rotation3d;
+import org.wpilib.math.geometry.Translation3d;
 import org.wpilib.networktables.NetworkTableInstance;
 import org.wpilib.networktables.StructPublisher;
 import yaece.console.PlayMode;
@@ -27,7 +29,6 @@ import yaece.replay.YaeceReplayHarness;
 import yaece.season.AllianceSide;
 import yaece.tactics.RobotKinematicsSpec;
 import yaece.tactics.TacticalRecommendation;
-import yaps.core.runtime.YapsWorldSnapshot;
 
 /**
  * Standalone 160-second FRC 2026/2027 REBUILT 6-robot simulation entry point ({@code ./gradlew
@@ -126,7 +127,6 @@ public final class RebuiltSimRunner {
       robot.getFieldSim().attachYapsPhysics(yapsSim);
       if (nt4) YapsFlexFieldAssetInstaller.install();
     }
-    YapsWorldSnapshot lastYapsSnap = null;
 
     StructPublisher<Pose3d> flexOriginPub =
         (yapsSim != null && nt4)
@@ -135,8 +135,6 @@ public final class RebuiltSimRunner {
                 .getStructTopic("FlexFieldOrigin", Pose3d.struct)
                 .publish()
             : null;
-    double yapsMinBatt = 13.0;
-    double yapsMaxTemp = 22.0;
     int yapsShots = 0;
     int prevScored = 0;
     double prevX = 2.20;
@@ -193,7 +191,10 @@ public final class RebuiltSimRunner {
             double tof = Math.max(0.84, Math.min(1.18, dist / 3.1));
             double svx = 1.015 * dx / tof, svy = 1.015 * dy / tof;
             double svz = (hz - z0 + 0.5 * 9.81 * tof * tof) / tof;
-            yapsSim.launchFuel(pose.getX(), pose.getY(), z0, svx, svy, svz, -45.0);
+            yapsSim.launchShot(
+                new Translation3d(pose.getX(), pose.getY(), z0),
+                new Translation3d(svx, svy, svz),
+                -45.0);
             yapsShots++;
             robot.getFieldSim().reportSelfScoredFuel(curScored - prevScored);
             prevScored = curScored;
@@ -202,9 +203,7 @@ public final class RebuiltSimRunner {
 
         if (yacSim != null) {
           if (yapsSim != null) {
-            var yp = yapsSim.robotPoseBlueOrigin(0);
-            yacSim.setExternalChassisRotation(
-                new Rotation3d(new Quaternion(yp.qw(), yp.qx(), yp.qy(), yp.qz())));
+            yacSim.setExternalChassisRotation(yapsSim.getSimPose3d(0).getRotation());
           }
           yacSim.step(
               dt,
@@ -255,19 +254,16 @@ public final class RebuiltSimRunner {
       }
     } finally {
       if (yapsSim != null) {
-        lastYapsSnap = yapsSim.getLastSnapshot();
-        if (lastYapsSnap != null) {
-          var yp = lastYapsSnap.robotPoseBlueOrigin();
-          System.out.printf(
-              "[YAPS MuJoCo 4.1.0] Native=%s | Final Pose=(%.2f, %.2f, %.3f) | Min Vbatt=%.2fV | Peak Motor Temp=%.2fC | Shots=%d%n",
-              lastYapsSnap.mujocoNativeActive() ? "LIVE" : "HEADLESS",
-              yp.xMeters(),
-              yp.yMeters(),
-              yp.zMeters(),
-              yapsSim.getMinBatteryVolts(),
-              yapsSim.getPeakMotorTempCelsius(),
-              yapsShots);
-        }
+        Pose3d finalPose = yapsSim.getSimPose3d(0);
+        System.out.printf(
+            "[YAPS MuJoCo 4.1.0] Native=%s | Final Pose=(%.2f, %.2f, %.3f) | Min Vbatt=%.2fV | Peak Motor Temp=%.2fC | Shots=%d%n",
+            yapsSim.isNativePhysicsActive() ? "LIVE" : "HEADLESS",
+            finalPose.getX(),
+            finalPose.getY(),
+            finalPose.getZ(),
+            yapsSim.getMinBatteryVoltage().in(Volts),
+            yapsSim.getPeakMotorTemperature().in(Celsius),
+            yapsShots);
         yapsSim.close();
       }
       if (yacSim != null) {

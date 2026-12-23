@@ -11,6 +11,7 @@ import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.geometry.Rotation3d;
 import org.wpilib.math.geometry.Translation2d;
 import org.wpilib.math.geometry.Translation3d;
+import org.wpilib.math.kinematics.ChassisVelocities;
 import yacsim.core.physics.ArenaGamePiecePhysicsConfig;
 import yacsim.core.physics.GamePieceArenaPhysicsSim;
 import yacsim.core.physics.IntakeFootprintConfig;
@@ -21,6 +22,7 @@ import yaece.perception.RobotObservation;
 import yaece.season.AllianceSide;
 import yaece.season.SeasonConfig;
 import yaece.season.StaticObstacleSpec;
+import yaps.spi.SeasonFieldManifest.FieldObstacle;
 
 /**
  * Full-field 6-robot FRC 2026 REBUILT simulator backed by YACSim's {@link
@@ -65,6 +67,10 @@ public final class RebuiltFieldSimulator {
     final int capacity;
     final boolean defender;
     final boolean shuttleSpecialist;
+
+    /** Number of this robot in YAPS, whose starting position is the closest to {@code pos}. */
+    final int yapsRobotIndex;
+
     Translation2d pos;
     double vx = 0.0;
     double vy = 0.0;
@@ -83,7 +89,8 @@ public final class RebuiltFieldSimulator {
         int preload,
         boolean defender,
         boolean shuttleSpecialist,
-        double laneBiasY) {
+        double laneBiasY,
+        int yapsRobotIndex) {
       this.affiliation = affiliation;
       this.pos = startPos;
       this.maxSpeedMps = maxSpeedMps;
@@ -92,6 +99,7 @@ public final class RebuiltFieldSimulator {
       this.defender = defender;
       this.shuttleSpecialist = shuttleSpecialist;
       this.laneBiasY = laneBiasY;
+      this.yapsRobotIndex = yapsRobotIndex;
     }
   }
 
@@ -153,10 +161,18 @@ public final class RebuiltFieldSimulator {
     // 2 fast game-playing Blue Allies (1 scorer/cycler + 1 Neutral-Zone shuttler/cycler)
     agents.add(
         new SimAgent(
-            RobotAffiliation.ALLY, new Translation2d(2.35, 6.20), 4.3, 18, 6, false, false, 6.6));
+            RobotAffiliation.ALLY,
+            new Translation2d(2.35, 6.20),
+            4.3,
+            18,
+            6,
+            false,
+            false,
+            6.6,
+            2));
     agents.add(
         new SimAgent(
-            RobotAffiliation.ALLY, new Translation2d(2.35, 1.85), 4.4, 18, 6, false, true, 1.5));
+            RobotAffiliation.ALLY, new Translation2d(2.35, 1.85), 4.4, 18, 6, false, true, 1.5, 1));
 
     // 3 fast game-playing Red Opponents (254 scorer, 1678 cycler/shuttler, 9999 corridor defender)
     agents.add(
@@ -168,7 +184,8 @@ public final class RebuiltFieldSimulator {
             6,
             false,
             false,
-            6.5));
+            6.5,
+            5));
     agents.add(
         new SimAgent(
             RobotAffiliation.OPPONENT,
@@ -178,7 +195,8 @@ public final class RebuiltFieldSimulator {
             6,
             false,
             true,
-            1.6));
+            1.6,
+            4));
     agents.add(
         new SimAgent(
             RobotAffiliation.OPPONENT,
@@ -188,7 +206,8 @@ public final class RebuiltFieldSimulator {
             6,
             true,
             false,
-            4.0));
+            4.0,
+            3));
 
     resetFieldFuel();
   }
@@ -252,13 +271,9 @@ public final class RebuiltFieldSimulator {
         double tof = 0.85,
             svx = (landing.getX() - launchPos.getX()) / tof,
             svy = (landing.getY() - launchPos.getY()) / tof;
-        launchYapsFuel(
-            launchPos.getX(),
-            launchPos.getY(),
-            0.56,
-            svx,
-            svy,
-            (0.5 * 9.81 * tof * tof - 0.56) / tof);
+        yapsPhysics.launchFuel(
+            new Translation3d(launchPos.getX(), launchPos.getY(), 0.56),
+            new Translation3d(svx, svy, (0.5 * 9.81 * tof * tof - 0.56) / tof));
       } else {
         arenaPhysics.launchParabolicArc(launchPos, 0.56, landing);
       }
@@ -266,75 +281,54 @@ public final class RebuiltFieldSimulator {
     }
   }
 
-  public List<yaps.core.runtime.YapsWorld.ArenaObstacle> getYapsObstacles() {
-    List<yaps.core.runtime.YapsWorld.ArenaObstacle> out = new ArrayList<>();
+  /** Returns the Towers and the seals behind them. {@code RebuiltField} has the rest. */
+  public List<FieldObstacle> getYapsObstacles() {
+    List<FieldObstacle> out = new ArrayList<>();
     for (ObstacleRect r : staticObstacles) {
       double cx = 0.5 * (r.minX() + r.maxX());
       if (cx < 1.5 || cx > FIELD_LENGTH_M - 1.5) {
         out.add(
-            new yaps.core.runtime.YapsWorld.ArenaObstacle(
-                r.minX(), r.minY(), r.maxX(), r.maxY(), OBSTACLE_MAX_Z_M));
+            FieldObstacle.standingOnCarpet(
+                "tower_box_" + out.size(),
+                cx,
+                0.5 * (r.minY() + r.maxY()),
+                0.5 * (r.maxX() - r.minX()),
+                0.5 * (r.maxY() - r.minY()),
+                OBSTACLE_MAX_Z_M));
       }
     }
     return out;
   }
 
+  /**
+   * Makes YAPS the physics of all robots and FUEL, and lays out the 504 FUEL.
+   *
+   * <p>YAPS chooses where the other five robots start, so the agents take over those positions.
+   */
   public void attachYapsPhysics(YapsPhysicsSimulator yaps) {
     this.yapsPhysics = yaps;
     if (yaps == null) return;
-    for (int i = 0; i < agents.size() && (i + 1) < YapsPhysicsSimulator.ROBOT_COUNT; i++) {
-      SimAgent a = agents.get(i);
-      yaps.setRobotPose(i + 1, a.pos.getX(), a.pos.getY(), 0.0);
+    for (SimAgent agent : agents) {
+      agent.pos = yaps.getSimPose(agent.yapsRobotIndex).getTranslation();
     }
     int idx = 0;
-    for (int c = 0; c < 15 && idx < yaps.gamePieceCount(); c++)
-      for (int r = 0; r < 24 && idx < yaps.gamePieceCount(); r++)
-        yaps.setGamePiecePose(
-            idx++, 7.15 + c * 0.160, 2.195 + r * 0.160, FUEL_RADIUS_M + 0.005, true);
-    for (int c = 0; c < 4 && idx < yaps.gamePieceCount(); c++)
-      for (int r = 0; r < 6 && idx < yaps.gamePieceCount(); r++)
-        yaps.setGamePiecePose(
-            idx++, 0.22 + c * 0.165, 5.55 + r * 0.165, FUEL_RADIUS_M + 0.005, true);
-    for (int c = 0; c < 4 && idx < yaps.gamePieceCount(); c++)
-      for (int r = 0; r < 6 && idx < yaps.gamePieceCount(); r++)
-        yaps.setGamePiecePose(
-            idx++, 15.825 + c * 0.165, 1.695 + r * 0.165, FUEL_RADIUS_M + 0.005, true);
-  }
-
-  private int parkYapsFuelNear(double cx, double cy, double maxDist, int maxCount) {
-    int taken = 0;
-    for (int i = 0; i < yapsPhysics.gamePieceCount() && taken < maxCount; i++) {
-      if (!yapsPhysics.isGamePieceActive(i)) continue;
-      var gp = yapsPhysics.gamePiecePoseBlueOrigin(i);
-      if (gp.zMeters() <= MAX_INTAKE_Z_M
-          && Math.hypot(gp.xMeters() - cx, gp.yMeters() - cy) <= maxDist) {
-        yapsPhysics.parkGamePiece(i);
-        taken++;
-      }
-    }
-    return taken;
-  }
-
-  private void launchYapsFuel(double x, double y, double z, double vx, double vy, double vz) {
-    for (int i = 0; i < yapsPhysics.gamePieceCount(); i++) {
-      if (!yapsPhysics.isGamePieceActive(i)) {
-        yapsPhysics.launchGamePiece(i, x, y, z, vx, vy, vz);
-        return;
-      }
-    }
+    for (int c = 0; c < 15 && idx < yaps.getFuelCount(); c++)
+      for (int r = 0; r < 24 && idx < yaps.getFuelCount(); r++)
+        yaps.placeFuel(
+            idx++, new Translation3d(7.15 + c * 0.160, 2.195 + r * 0.160, FUEL_RADIUS_M + 0.005));
+    for (int c = 0; c < 4 && idx < yaps.getFuelCount(); c++)
+      for (int r = 0; r < 6 && idx < yaps.getFuelCount(); r++)
+        yaps.placeFuel(
+            idx++, new Translation3d(0.22 + c * 0.165, 5.55 + r * 0.165, FUEL_RADIUS_M + 0.005));
+    for (int c = 0; c < 4 && idx < yaps.getFuelCount(); c++)
+      for (int r = 0; r < 6 && idx < yaps.getFuelCount(); r++)
+        yaps.placeFuel(
+            idx++, new Translation3d(15.825 + c * 0.165, 1.695 + r * 0.165, FUEL_RADIUS_M + 0.005));
   }
 
   private Pose3d[] getActiveFuelPoses3d() {
     if (yapsPhysics == null) return arenaPhysics.getPiecePoses();
-    var gps = yapsPhysics.activeGamePiecePosesBlueOrigin();
-    Pose3d[] out = new Pose3d[gps.size()];
-    for (int i = 0; i < gps.size(); i++) {
-      var g = gps.get(i);
-      out[i] =
-          new Pose3d(
-              g.xMeters(), g.yMeters(), g.zMeters(), new org.wpilib.math.geometry.Rotation3d());
-    }
-    return out;
+    return yapsPhysics.getFuelPoses().toArray(Pose3d[]::new);
   }
 
   public GamePieceArenaPhysicsSim getArenaPhysicsSim() {
@@ -350,13 +344,6 @@ public final class RebuiltFieldSimulator {
   }
 
   public List<Translation2d> getFloorFuelPositions() {
-    if (yapsPhysics != null) {
-      var gps = yapsPhysics.activeGamePiecePosesBlueOrigin();
-      List<Translation2d> out = new ArrayList<>(gps.size());
-      for (var g : gps)
-        if (g.zMeters() <= 0.28) out.add(new Translation2d(g.xMeters(), g.yMeters()));
-      return out;
-    }
     Pose3d[] poses = getActiveFuelPoses3d();
     List<Translation2d> out = new ArrayList<>(poses.length);
     for (Pose3d p : poses) {
@@ -368,7 +355,7 @@ public final class RebuiltFieldSimulator {
   }
 
   public int getFloorFuelCount() {
-    if (yapsPhysics != null) return yapsPhysics.activeGamePiecePosesBlueOrigin().size();
+    if (yapsPhysics != null) return yapsPhysics.getFuelPoses().size();
     return arenaPhysics.getActivePieceCount();
   }
 
@@ -479,16 +466,18 @@ public final class RebuiltFieldSimulator {
    */
   public int consumeFuelInFrontRoller(Pose2d robotPose, int maxCount) {
     if (yapsPhysics != null)
-      return parkYapsFuelNear(
+      return yapsPhysics.collectFuelNear(
           robotPose.getX() + 0.40 * robotPose.getRotation().getCos(),
           robotPose.getY() + 0.40 * robotPose.getRotation().getSin(),
+          MAX_INTAKE_Z_M,
           0.62,
           maxCount);
     return arenaPhysics.consumeInIntakeFootprint(robotPose, frontRollerFootprint, maxCount);
   }
 
   public boolean tryConsumeNearestFuel(Translation2d egoPos) {
-    if (yapsPhysics != null) return parkYapsFuelNear(egoPos.getX(), egoPos.getY(), 0.58, 1) > 0;
+    if (yapsPhysics != null)
+      return yapsPhysics.collectFuelNear(egoPos.getX(), egoPos.getY(), MAX_INTAKE_Z_M, 0.58, 1) > 0;
     if (arenaPhysics.consumeInIntakeFootprint(
             new Pose2d(egoPos, new Rotation2d()), npcPickupFootprint, 1)
         > 0) {
@@ -648,8 +637,7 @@ public final class RebuiltFieldSimulator {
       boolean redHubActive) {
     arenaPhysics.releaseReadyChuteReturns(simTimeSec);
     if (yapsPhysics != null) {
-      List<String> captured = new ArrayList<>();
-      yapsPhysics.pollFunnelCaptures(captured);
+      yapsPhysics.pollFuel();
       if (simTimeSec >= nextHpActionSec && (hpBlueReserve > 0 || hpRedReserve > 0)) {
         nextHpActionSec = simTimeSec + 6.5;
         boolean doThrow = hpRng.nextBoolean();
@@ -657,47 +645,49 @@ public final class RebuiltFieldSimulator {
           if (doThrow) {
             hpBlueReserve--;
             double tx = 4.62 - 0.18, ty = 4.035 - 0.95, tof = 0.92;
-            launchYapsFuel(
-                0.18,
-                0.95,
-                1.35,
-                tx / tof + (hpRng.nextDouble() - 0.5) * 0.7,
-                ty / tof + (hpRng.nextDouble() - 0.5) * 0.7,
-                (1.75 - 1.35 + 0.5 * 9.81 * tof * tof) / tof);
+            yapsPhysics.launchFuel(
+                new Translation3d(0.18, 0.95, 1.35),
+                new Translation3d(
+                    tx / tof + (hpRng.nextDouble() - 0.5) * 0.7,
+                    ty / tof + (hpRng.nextDouble() - 0.5) * 0.7,
+                    (1.75 - 1.35 + 0.5 * 9.81 * tof * tof) / tof));
           } else {
             int n = Math.min(3, hpBlueReserve);
             hpBlueReserve -= n;
             for (int k = 0; k < n; k++)
-              launchYapsFuel(0.20, 0.85 + 0.16 * k, 0.95, 1.35 + 0.2 * k, 0.25, -0.2);
+              yapsPhysics.launchFuel(
+                  new Translation3d(0.20, 0.85 + 0.16 * k, 0.95),
+                  new Translation3d(1.35 + 0.2 * k, 0.25, -0.2));
           }
         }
         if (hpRedReserve > 0) {
           if (doThrow) {
             hpRedReserve--;
             double tx = 11.92 - 16.36, ty = 4.035 - 7.12, tof = 0.92;
-            launchYapsFuel(
-                16.36,
-                7.12,
-                1.35,
-                tx / tof + (hpRng.nextDouble() - 0.5) * 0.7,
-                ty / tof + (hpRng.nextDouble() - 0.5) * 0.7,
-                (1.75 - 1.35 + 0.5 * 9.81 * tof * tof) / tof);
+            yapsPhysics.launchFuel(
+                new Translation3d(16.36, 7.12, 1.35),
+                new Translation3d(
+                    tx / tof + (hpRng.nextDouble() - 0.5) * 0.7,
+                    ty / tof + (hpRng.nextDouble() - 0.5) * 0.7,
+                    (1.75 - 1.35 + 0.5 * 9.81 * tof * tof) / tof));
           } else {
             int n = Math.min(3, hpRedReserve);
             hpRedReserve -= n;
             for (int k = 0; k < n; k++)
-              launchYapsFuel(16.34, 7.22 - 0.16 * k, 0.95, -1.35 - 0.2 * k, -0.25, -0.2);
+              yapsPhysics.launchFuel(
+                  new Translation3d(16.34, 7.22 - 0.16 * k, 0.95),
+                  new Translation3d(-1.35 - 0.2 * k, -0.25, -0.2));
           }
         }
       }
       while (!yapsChuteQueue.isEmpty() && yapsChuteQueue.peekFirst()[0] <= simTimeSec) {
         double[] c = yapsChuteQueue.removeFirst();
-        launchYapsFuel(c[1], c[2], 0.85, c[3], c[4], -0.35);
+        yapsPhysics.launchFuel(
+            new Translation3d(c[1], c[2], 0.85), new Translation3d(c[3], c[4], -0.35));
       }
     }
 
-    for (int ai = 0; ai < agents.size(); ai++) {
-      SimAgent agent = agents.get(ai);
+    for (SimAgent agent : agents) {
       agent.actionCooldownSec = Math.max(0.0, agent.actionCooldownSec - dtSec);
       boolean isBlue = agent.affiliation == RobotAffiliation.ALLY;
       boolean myHubActive = isBlue ? blueHubActive : redHubActive;
@@ -758,7 +748,7 @@ public final class RebuiltFieldSimulator {
           double ax = isBlue ? Math.min(7.82, bounded.getX()) : Math.max(8.72, bounded.getX());
           bounded = new Translation2d(ax, bounded.getY());
         }
-        if (yapsPhysics != null && (ai + 1) < YapsPhysicsSimulator.ROBOT_COUNT) {
+        if (yapsPhysics != null) {
           double cvx = agent.vx, cvy = agent.vy;
           if (agent.unstuckSec > 0.0) {
             agent.unstuckSec = Math.max(0.0, agent.unstuckSec - dtSec);
@@ -766,9 +756,10 @@ public final class RebuiltFieldSimulator {
             cvx = (-0.4 * nx - 0.9 * agent.unstuckDir * ny) * agent.maxSpeedMps;
             cvy = (-0.4 * ny + 0.9 * agent.unstuckDir * nx) * agent.maxSpeedMps;
           }
-          yapsPhysics.setRobotHolonomicDriveTarget(ai + 1, cvx, cvy, 0.0);
-          var rp = yapsPhysics.robotPoseBlueOrigin(ai + 1);
-          double moved = agent.pos.getDistance(new Translation2d(rp.xMeters(), rp.yMeters()));
+          yapsPhysics.setFieldRelativeChassisSpeeds(
+              agent.yapsRobotIndex, new ChassisVelocities(cvx, cvy, 0.0));
+          Translation2d simPos = yapsPhysics.getSimPose(agent.yapsRobotIndex).getTranslation();
+          double moved = agent.pos.getDistance(simPos);
           if (dist > 0.35 && moved < 0.012) {
             if (++agent.stuckTicks >= 8) {
               agent.unstuckSec = 0.45;
@@ -778,21 +769,20 @@ public final class RebuiltFieldSimulator {
           } else {
             agent.stuckTicks = 0;
           }
-          double rx = rp.xMeters(), ry = rp.yMeters();
+          double rx = simPos.getX();
           if (simTimeSec <= 20.0) {
             rx = isBlue ? Math.min(7.82, rx) : Math.max(8.72, rx);
           }
-          agent.pos = new Translation2d(rx, ry);
+          agent.pos = new Translation2d(rx, simPos.getY());
         } else {
           agent.pos = resolveStaticCollisions(bounded, ROBOT_RADIUS_M);
         }
       } else {
         agent.vx = 0.0;
         agent.vy = 0.0;
-        if (yapsPhysics != null && (ai + 1) < YapsPhysicsSimulator.ROBOT_COUNT) {
-          yapsPhysics.setRobotHolonomicDriveTarget(ai + 1, 0.0, 0.0, 0.0);
-          var rp = yapsPhysics.robotPoseBlueOrigin(ai + 1);
-          agent.pos = new Translation2d(rp.xMeters(), rp.yMeters());
+        if (yapsPhysics != null) {
+          yapsPhysics.setFieldRelativeChassisSpeeds(agent.yapsRobotIndex, new ChassisVelocities());
+          agent.pos = yapsPhysics.getSimPose(agent.yapsRobotIndex).getTranslation();
         }
       }
 
@@ -904,8 +894,8 @@ public final class RebuiltFieldSimulator {
       }
       return out;
     }
-    var dp = yapsPhysics.robotPoseBlueOrigin(0);
-    double rx = dp.xMeters(), ry = dp.yMeters();
+    Pose2d egoPose = yapsPhysics.getSimPose(0);
+    double rx = egoPose.getX(), ry = egoPose.getY();
     double dtB = Math.max(0.0, Math.min(0.5, timestampSec - lastBeliefTimeSec));
     lastBeliefTimeSec = timestampSec;
     beliefNeutralNorth = Math.max(0.0, beliefNeutralNorth - 1.1 * dtB);

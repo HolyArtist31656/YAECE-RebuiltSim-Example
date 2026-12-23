@@ -10,6 +10,7 @@ def wpilibVersion = property('wpilibVersion')
 def yaeceVersion = property('yaeceVersion')
 def yacsimVersion = property('yacsimVersion')
 def yaplVersion = property('yaplVersion')
+def yapsVersion = property('yapsVersion')
 
 java {
   toolchain {
@@ -27,6 +28,7 @@ application {
 }
 
 repositories {
+  // First, so that a local publishToMavenLocal of YAPS wins over the snapshot on GitHub Pages.
   mavenLocal()
   maven {
     name = 'YASS'
@@ -56,7 +58,7 @@ dependencies {
   implementation "yacsim:YACSim-core:${yacsimVersion}"
   implementation "yapl:yapl-core:${yaplVersion}"
   implementation "yapl:yapl-commands3:${yaplVersion}"
-  implementation "yaps:yaps-adapters:0.1.0-SNAPSHOT"
+  implementation "yaps:yaps-adapters:${yapsVersion}"
 
   implementation wpi.java.deps.wpilib()
   implementation "org.wpilib:commandsv3-java:${wpilibVersion}"
@@ -67,6 +69,10 @@ dependencies {
   implementation 'org.openjdk.jmh:jmh-core:1.37'
   annotationProcessor 'org.openjdk.jmh:jmh-generator-annprocess:1.37'
   testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.withType(JavaCompile).configureEach {
+  options.compilerArgs += ['-Xlint:deprecation', '-Xlint:removal']
 }
 
 wpi.java.configureTestTasks(test)

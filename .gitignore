@@ -6,3 +6,4 @@ bin/
 *.iml
 *.jsonl
 logs/
+__pycache__/

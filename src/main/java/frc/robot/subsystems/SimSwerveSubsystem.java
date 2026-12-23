@@ -11,7 +11,7 @@ import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.geometry.Rotation3d;
 import org.wpilib.math.geometry.Translation2d;
 import org.wpilib.math.geometry.Translation3d;
-import yaps.core.runtime.YapsWorldSnapshot;
+import org.wpilib.math.kinematics.ChassisVelocities;
 
 /**
  * Kinematic swerve chassis model configured to 6328 Darwin's DriveConstants (4.2 m/s linear, 5.374
@@ -83,9 +83,8 @@ public final class SimSwerveSubsystem {
             resolvedPosition.getX(), resolvedPosition.getY(), heading, frontIntakeExtensionM);
     this.pose = new Pose2d(clamped, pose.getRotation());
     if (yapsPhysics != null) {
-      var yp = yapsPhysics.robotPoseBlueOrigin(0);
-      if (Math.hypot(yp.xMeters() - clamped.getX(), yp.yMeters() - clamped.getY()) > 0.60) {
-        yapsPhysics.setRobotPose(clamped.getX(), clamped.getY(), heading);
+      if (yapsPhysics.getSimPose(0).getTranslation().getDistance(clamped) > 0.60) {
+        yapsPhysics.setSimPose(this.pose);
       }
     }
   }
@@ -173,20 +172,15 @@ public final class SimSwerveSubsystem {
             -DARWIN_MAX_ANGULAR_RAD_PER_SEC, Math.min(DARWIN_MAX_ANGULAR_RAD_PER_SEC, omegaRadSec));
 
     if (yapsPhysics != null) {
-      yapsPhysics.setHolonomicDriveTarget(clampedVx, clampedVy, clampedOmega);
-      YapsWorldSnapshot snap = yapsPhysics.stepPeriod();
-      var bp = snap.robotPoseBlueOrigin();
-      double nx = bp.xMeters();
-      double ny = bp.yMeters();
-      double qw = bp.qw();
-      double qx = bp.qx();
-      double qy = bp.qy();
-      double qz = bp.qz();
-      double newHeading = Math.atan2(2.0 * (qw * qz + qx * qy), 1.0 - 2.0 * (qy * qy + qz * qz));
-      this.vxFieldMps = (nx - pose.getX()) / dtSec;
-      this.vyFieldMps = (ny - pose.getY()) / dtSec;
-      this.omegaRadPerSec = wrapRadians(newHeading - pose.getRotation().getRadians()) / dtSec;
-      this.pose = new Pose2d(new Translation2d(nx, ny), Rotation2d.fromRadians(newHeading));
+      yapsPhysics.setFieldRelativeChassisSpeeds(
+          0, new ChassisVelocities(clampedVx, clampedVy, clampedOmega));
+      yapsPhysics.stepPeriod();
+      Pose2d simPose = yapsPhysics.getSimPose(0);
+      this.vxFieldMps = (simPose.getX() - pose.getX()) / dtSec;
+      this.vyFieldMps = (simPose.getY() - pose.getY()) / dtSec;
+      this.omegaRadPerSec =
+          wrapRadians(simPose.getRotation().getRadians() - pose.getRotation().getRadians()) / dtSec;
+      this.pose = simPose;
       return;
     }
 

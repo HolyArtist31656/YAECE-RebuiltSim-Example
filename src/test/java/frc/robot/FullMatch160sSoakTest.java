@@ -11,7 +11,6 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Rotation2d;
-import org.wpilib.math.geometry.Translation2d;
 import org.wpilib.math.kinematics.ChassisVelocities;
 import yaece.bridges.CoprocessorLinkWatchdog;
 import yaece.bridges.CoprocessorLinkWatchdog.LinkState;
@@ -34,7 +33,7 @@ final class FullMatch160sSoakTest {
     CoprocessorLinkWatchdog wd = new CoprocessorLinkWatchdog(0.25, 0.20);
     wd.recordPacket(1L, 0.0);
     ShadowPoseComparator cmp = new ShadowPoseComparator();
-    Pose2d blueStart = new Pose2d(2.0, 4.1, new Rotation2d());
+    Pose2d blueStart = new Pose2d(6.27, 0.005, Rotation2d.k180deg);
     cmp.compare("FrontCam", blueStart, blueStart);
 
     PreMatchSelfTest preMatch = new PreMatchSelfTest(hw, wd, cmp);
@@ -63,20 +62,17 @@ final class FullMatch160sSoakTest {
     for (int tick = 0; tick < 8000; tick++) {
       double t = tick * dt;
       wd.recordPacket(tick + 2L, t);
-      double vxCmd = Math.sin(0.25 * t) * 3.5;
-      double vyCmd = Math.cos(0.20 * t) * 2.0;
+      double vxCmd = -Math.sin(0.25 * t) * 3.5;
+      double vyCmd = -Math.cos(0.20 * t) * 2.0;
       ChassisVelocities cmd = limiter.limit(new ChassisVelocities(vxCmd, vyCmd, 0.5), dt);
       assertTrue(Double.isFinite(cmd.vx) && Double.isFinite(cmd.vy));
       bluePose =
           new Pose2d(
-              Math.clamp(bluePose.getX() + cmd.vx * dt, 0.5, 16.0),
-              Math.clamp(bluePose.getY() + cmd.vy * dt, 0.5, 7.7),
+              Math.clamp(bluePose.getX() + cmd.vx * dt, -7.73, 7.77),
+              Math.clamp(bluePose.getY() + cmd.vy * dt, -3.595, 3.605),
               bluePose.getRotation().plus(Rotation2d.fromRadians(cmd.omega * dt)));
       Pose2d redPose = flipper.flip(bluePose);
-      assertEquals(
-          bluePose.getTranslation().getDistance(new Translation2d(8.27, 4.105)),
-          redPose.getTranslation().getDistance(new Translation2d(8.27, 4.105)),
-          1e-9);
+      assertEquals(0.0, bluePose.getTranslation().plus(redPose.getTranslation()).getNorm(), 1e-9);
     }
     assertEquals(LinkState.HEALTHY, wd.evaluate(160.0));
 

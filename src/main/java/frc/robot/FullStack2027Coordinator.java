@@ -108,7 +108,13 @@ public final class FullStack2027Coordinator {
     TireSlipCurveModel tireModel = new TireSlipCurveModel(TreadPreset.NITRILE_CARPET);
     this.terrain =
         new TerrainBumpHeightmap()
-            .addCableProtector("CenterCableProtector", 6.2, 0.0, 6.8, DEFAULT_FIELD_WIDTH_M, 0.045);
+            .addCableProtector(
+                "CenterCableProtector",
+                1.47,
+                -DEFAULT_FIELD_WIDTH_M / 2.0,
+                2.07,
+                DEFAULT_FIELD_WIDTH_M / 2.0,
+                0.045);
     this.trajectoryValidator = new PathTrajectoryValidator(weightTransfer, tireModel, terrain);
   }
 

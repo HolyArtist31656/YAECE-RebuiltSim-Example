@@ -3,6 +3,7 @@
 
 package frc.robot;
 
+import frc.robot.sim.BlueCornerFrame;
 import frc.robot.sim.RebuiltFieldSimulator;
 import frc.robot.sim.RebuiltShiftSchedule;
 import frc.robot.subsystems.SimFuelMechanism;
@@ -59,6 +60,7 @@ import yaece.tactics.YaeceDiagnostic;
 import yaece.tactics.YaeceEngine;
 import yaece.tactics.ZoneConstraintEnforcer;
 import yaece.world.TrackedRobot;
+import yapl.core.FieldCoordinateSystem;
 import yapl.core.nav.DynamicAvoidanceConfig;
 import yapl.core.nav.DynamicPathFollower;
 import yapl.core.nav.DynamicPathFollowerConfig;
@@ -69,6 +71,9 @@ import yapl.core.safety.AttcCbfSafetyFilter;
  * Slimmed-down WPILib 2027 team template modeled on 6328 Darwin, delegating pathfinding, obstacle
  * avoidance, cycle/clump arbitration, heading control, zone clamping, and AdvantageScope bridges to
  * YAPL, YAECE, and YACS library APIs.
+ *
+ * <p>Positions in this class are in the {@link BlueCornerFrame} of the simulated match. YAECE takes
+ * and returns the field frame of WPILib 2027, so each call to it converts.
  */
 public final class RebuiltRobotContainer {
   private static final double FIELD_LENGTH_M = 16.54;
@@ -197,9 +202,9 @@ public final class RebuiltRobotContainer {
     this.shiftSchedule = new RebuiltShiftSchedule(ourAlliance, autoWinner);
     this.hooks =
         YamsSwerveHooks.create(
-            swerve::driveToPose,
-            rec -> swerve.driveToPose(rec.targetPose3d().toPose2d()),
-            rec -> swerve.driveToPose(rec.targetPose3d().toPose2d()),
+            pose -> swerve.driveToPose(BlueCornerFrame.fromWpilib(pose)),
+            rec -> swerve.driveToPose(targetInSim(rec)),
+            rec -> swerve.driveToPose(targetInSim(rec)),
             mechanism::stowCommand);
     this.diagnosticReport = YaeceDiagnostic.generateReport(season, yaece, hooks);
 
@@ -232,12 +237,14 @@ public final class RebuiltRobotContainer {
   }
 
   private static NavGrid buildStaticNavGrid(SeasonConfig season) {
-    NavGrid grid = new NavGrid(FIELD_LENGTH_M, FIELD_WIDTH_M, 0.25);
+    NavGrid grid =
+        new NavGrid(FIELD_LENGTH_M, FIELD_WIDTH_M, 0.25, FieldCoordinateSystem.BLUE_WALL);
     for (StaticObstacleSpec obs : season.staticObstacles()) {
       if (!obs.blocksChassis()) {
         continue;
       }
-      List<Translation2d> poly = season.resolvedObstaclePolygon(obs, AllianceSide.BLUE);
+      List<Translation2d> poly =
+          BlueCornerFrame.fromWpilib(season.resolvedObstaclePolygon(obs, AllianceSide.BLUE));
       double minX = Double.POSITIVE_INFINITY;
       double minY = Double.POSITIVE_INFINITY;
       double maxX = Double.NEGATIVE_INFINITY;
@@ -300,7 +307,7 @@ public final class RebuiltRobotContainer {
         dtSec, simTimeSec, swerve.getPose2d().getTranslation(), blueHubActive, redHubActive);
     List<GamePieceObservation6DoF> pieces = fieldSim.observeGamePieces(simTimeSec);
     List<RobotObservation> robots = fieldSim.observeOtherRobots(simTimeSec, simTimeSec);
-    yaece.updateEgoPose(swerve.getPose3d(), simTimeSec);
+    yaece.updateEgoPose(BlueCornerFrame.toWpilib(swerve.getPose3d()), simTimeSec);
     yaece.feedGamePieces(pieces);
     yaece.feedRobots(robots);
     yaece.setDynamicKeyActive("hub_active", shift.ourHubActive());
@@ -340,16 +347,11 @@ public final class RebuiltRobotContainer {
       List<Translation2d> autoFuel = filterReachableFuel(floorFuel, minGatherX, maxGatherX);
       if (!autoFuel.isEmpty()) {
         lockedFuel =
-            cycleArbiter.selectOptimalClumpTarget(
+            selectClumpTarget(
                 egoPos,
-                swerve.getVxFieldMps(),
-                swerve.getVyFieldMps(),
                 autoFuel,
                 otherRobots,
                 Math.max(1, capacity - held),
-                simTimeSec,
-                FIELD_LENGTH_M,
-                FIELD_WIDTH_M,
                 minGatherX,
                 maxGatherX);
       }
@@ -360,18 +362,8 @@ public final class RebuiltRobotContainer {
         List<Translation2d> ownFuel = filterReachableFuel(floorFuel, ownMinX, ownMaxX);
         if (!ownFuel.isEmpty()) {
           lockedFuel =
-              cycleArbiter.selectOptimalClumpTarget(
-                  egoPos,
-                  swerve.getVxFieldMps(),
-                  swerve.getVyFieldMps(),
-                  ownFuel,
-                  otherRobots,
-                  Math.max(1, capacity - held),
-                  simTimeSec,
-                  FIELD_LENGTH_M,
-                  FIELD_WIDTH_M,
-                  ownMinX,
-                  ownMaxX);
+              selectClumpTarget(
+                  egoPos, ownFuel, otherRobots, Math.max(1, capacity - held), ownMinX, ownMaxX);
         }
       }
       if (lockedFuel.isEmpty()) {
@@ -380,16 +372,11 @@ public final class RebuiltRobotContainer {
         List<Translation2d> neutralFuel = filterReachableFuel(floorFuel, neutralMinX, neutralMaxX);
         if (!neutralFuel.isEmpty()) {
           lockedFuel =
-              cycleArbiter.selectOptimalClumpTarget(
+              selectClumpTarget(
                   egoPos,
-                  swerve.getVxFieldMps(),
-                  swerve.getVyFieldMps(),
                   neutralFuel,
                   otherRobots,
                   Math.max(1, capacity - held),
-                  simTimeSec,
-                  FIELD_LENGTH_M,
-                  FIELD_WIDTH_M,
                   neutralMinX,
                   neutralMaxX);
         }
@@ -407,7 +394,7 @@ public final class RebuiltRobotContainer {
     boolean holdAtGoal = false;
     if (inDefenseMode) {
       lockedShootPose = null;
-      Translation2d defPt = rec.targetPose3d().toPose2d().getTranslation();
+      Translation2d defPt = targetInSim(rec).getTranslation();
       double safeX = isBlue ? Math.min(13.2, defPt.getX()) : Math.max(3.3, defPt.getX());
       double safeY = Math.max(0.75, Math.min(7.45, defPt.getY()));
       rawGoal = new Translation2d(safeX, safeY);
@@ -429,7 +416,11 @@ public final class RebuiltRobotContainer {
     } else if (lockedFuel.isPresent()) {
       lockedShootPose = null;
       rawGoal =
-          cycleArbiter.offsetWallHuggingTarget(lockedFuel.get(), FIELD_LENGTH_M, FIELD_WIDTH_M);
+          BlueCornerFrame.fromWpilib(
+              cycleArbiter.offsetWallHuggingTarget(
+                  BlueCornerFrame.toWpilib(lockedFuel.get()),
+                  BlueCornerFrame.FIELD_LENGTH_M,
+                  BlueCornerFrame.FIELD_WIDTH_M));
     } else {
       lockedShootPose = null;
       rawGoal = new Translation2d(isBlue ? 7.5 : 9.0, 5.2);
@@ -437,11 +428,20 @@ public final class RebuiltRobotContainer {
 
     if (inAuto) {
       rawGoal =
-          ZoneConstraintEnforcer.clampToOwnHalfForAuto(
-              rawGoal, ourAlliance, MIDLINE_X_M, RebuiltFieldSimulator.ROBOT_RADIUS_M);
+          BlueCornerFrame.fromWpilib(
+              ZoneConstraintEnforcer.clampToOwnHalfForAuto(
+                  BlueCornerFrame.toWpilib(rawGoal),
+                  ourAlliance,
+                  0.0,
+                  RebuiltFieldSimulator.ROBOT_RADIUS_M));
     } else if (simTimeSec >= 125.0) {
       rawGoal =
-          ZoneConstraintEnforcer.clampOutsideOpponentEndgameZone(rawGoal, ourAlliance, 14.0, 2.5);
+          BlueCornerFrame.fromWpilib(
+              ZoneConstraintEnforcer.clampOutsideOpponentEndgameZone(
+                  BlueCornerFrame.toWpilib(rawGoal),
+                  ourAlliance,
+                  BlueCornerFrame.toWpilibX(14.0),
+                  BlueCornerFrame.toWpilibX(2.5)));
     }
     Translation2d safeGoal =
         fieldSim.resolveStaticCollisions(rawGoal, RebuiltFieldSimulator.ROBOT_RADIUS_M + 0.14);
@@ -458,9 +458,9 @@ public final class RebuiltRobotContainer {
     // 3. Hazard tuck + travel-aligned intake + Alliance-Zone-gated SOTM heading
     latestHazardAutoTuck =
         HazardAutoTuck.shouldAutoStow(
-            egoPos,
-            swerve.getVxFieldMps(),
-            swerve.getVyFieldMps(),
+            BlueCornerFrame.toWpilib(egoPos),
+            -swerve.getVxFieldMps(),
+            -swerve.getVyFieldMps(),
             season,
             ourAlliance,
             shift.period(),
@@ -545,7 +545,7 @@ public final class RebuiltRobotContainer {
     if (plannedPathPub != null) {
       plannedPathPub.set(
           AdvantageScopeTrajectoryBridge.toTrajectoryPoses(
-              pathFollower.getActiveWaypoints(), 0.05));
+              BlueCornerFrame.toWpilib(pathFollower.getActiveWaypoints()), 0.05));
     }
     if (hazardTuckPub != null) {
       hazardTuckPub.set(latestHazardAutoTuck);
@@ -594,7 +594,7 @@ public final class RebuiltRobotContainer {
               simTimeSec,
               shift.matchTimeRemainingSec(),
               shift.period(),
-              swerve.getPose3d(),
+              BlueCornerFrame.toWpilib(swerve.getPose3d()),
               pieces,
               robots,
               inventory.heldCountsByPieceId(),
@@ -604,6 +604,33 @@ public final class RebuiltRobotContainer {
               Map.of("hub_active", shift.ourHubActive())));
     }
     return rec;
+  }
+
+  private static Pose2d targetInSim(TacticalRecommendation rec) {
+    return BlueCornerFrame.fromWpilib(rec.targetPose3d().toPose2d());
+  }
+
+  private Optional<Translation2d> selectClumpTarget(
+      Translation2d egoPos,
+      List<Translation2d> fuel,
+      List<Translation2d> otherRobots,
+      int room,
+      double minX,
+      double maxX) {
+    return cycleArbiter
+        .selectOptimalClumpTarget(
+            BlueCornerFrame.toWpilib(egoPos),
+            -swerve.getVxFieldMps(),
+            -swerve.getVyFieldMps(),
+            BlueCornerFrame.toWpilib(fuel),
+            BlueCornerFrame.toWpilib(otherRobots),
+            room,
+            simTimeSec,
+            BlueCornerFrame.FIELD_LENGTH_M,
+            BlueCornerFrame.FIELD_WIDTH_M,
+            BlueCornerFrame.toWpilibX(maxX),
+            BlueCornerFrame.toWpilibX(minX))
+        .map(BlueCornerFrame::fromWpilib);
   }
 
   private void syncObservedScores() {

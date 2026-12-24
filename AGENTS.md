@@ -1,6 +1,6 @@
 # Agent Instructions (YAECE-RebuiltSim-Example)
 
-Full-stack FRC 2027 simulation example (`HolyArtist31656/YAECE-RebuiltSim-Example`): Java 25, WPILib `2027.0.0-alpha-8`, LGPL-3.0-or-later, integrating `YAECE`, `YACS`, and `YAPL`.
+Full-stack FRC 2027 simulation example (`HolyArtist31656/YAECE-RebuiltSim-Example`): Java 25, WPILib `2027.1-1.0-beta`, LGPL-3.0-or-later, integrating `YAECE`, `YACS`, and `YAPL`.
 
 ## Source of truth
 

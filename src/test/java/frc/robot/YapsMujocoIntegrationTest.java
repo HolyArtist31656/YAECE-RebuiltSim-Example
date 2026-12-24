@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.wpilib.units.Units.Volts;
 
+import frc.robot.sim.BlueCornerFrame;
 import frc.robot.sim.RebuiltFieldSimulator;
 import frc.robot.sim.YapsPhysicsSimulator;
 import java.util.HashSet;
@@ -42,7 +43,7 @@ final class YapsMujocoIntegrationTest {
         StructSubscriber<Pose3d> poseSub =
             NetworkTableInstance.getDefault()
                 .getTable("YAPS")
-                .getStructTopic("RobotPoseBlueOrigin", Pose3d.struct)
+                .getStructTopic("RobotPoseCenterRed", Pose3d.struct)
                 .subscribe(new Pose3d())) {
       sim.setSimPose(new Pose2d(6.0, 5.0, new Rotation2d()));
       drive(sim, 10.0, 10.0);
@@ -62,7 +63,10 @@ final class YapsMujocoIntegrationTest {
       afterTurn = sim.getSimPose(0);
       afterTurnVolts = sim.getBatteryVoltage().in(Volts);
       ntPose = poseSub.get();
-      assertEquals(sim.getSimPose3d(0), ntPose, "RobotPoseBlueOrigin must be the simulated pose");
+      assertPoseEquals(
+          BlueCornerFrame.toWpilib(sim.getSimPose3d(0)),
+          ntPose,
+          "RobotPoseCenterRed must be the simulated pose");
 
       sim.setSimPose(new Pose2d(5.67, 4.12, new Rotation2d()));
       drive(sim, 0.0, 0.0);
@@ -92,12 +96,12 @@ final class YapsMujocoIntegrationTest {
       table.getTopics().forEach(topic -> topics.add(topic.getName().replace("/YAPS/", "")));
       for (String name :
           List.of(
-              "RobotPoseBlueOrigin",
-              "NpcRobotPosesBlueOrigin",
+              "RobotPoseCenterRed",
+              "NpcRobotPosesCenterRed",
               "RobotComponentPoses",
-              "GamePiecesBlueOrigin",
-              "ProjectilesBlueOrigin",
-              "FlexingFieldPanelsBlueOrigin",
+              "GamePiecesCenterRed",
+              "ProjectilesCenterRed",
+              "FlexingFieldPanelsCenterRed",
               "MaxPerimeterFlexMm",
               "MaxFunnelFlexDeg",
               "BatteryVoltageVolts",
@@ -173,6 +177,13 @@ final class YapsMujocoIntegrationTest {
       assertTrue(actual.get(4).getX() > 12.5, "The defender must start behind the red Hub");
       assertEquals(YapsPhysicsSimulator.FUEL_POOL_SIZE - 96, sim.getFuelPoses().size());
     }
+  }
+
+  private static void assertPoseEquals(Pose3d expected, Pose3d actual, String message) {
+    assertEquals(
+        0.0, expected.getTranslation().getDistance(actual.getTranslation()), 1e-9, message);
+    double turn = expected.getRotation().relativeTo(actual.getRotation()).getAngle();
+    assertEquals(0.0, Math.sin(turn / 2.0), 1e-6, message);
   }
 
   private static void drive(YapsPhysicsSimulator sim, double leftVolts, double rightVolts) {

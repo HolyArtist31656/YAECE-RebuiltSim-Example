@@ -33,8 +33,8 @@ final class FullStack2027IntegrationTest {
     FullStack2027Coordinator coordinator = new FullStack2027Coordinator(season, navGridJson);
     assertTrue(coordinator.getScoutingRegistry().getMatchRoster().isPresent());
 
-    Pose2d start = new Pose2d(2.0, 4.1, Rotation2d.ZERO);
-    Pose2d goal = new Pose2d(8.5, 4.1, Rotation2d.fromDegrees(15.0));
+    Pose2d start = new Pose2d(6.27, 0.005, Rotation2d.k180deg);
+    Pose2d goal = new Pose2d(-0.23, 0.005, Rotation2d.fromDegrees(-165.0));
     FullStackCycleReport report = coordinator.runAutonomousCycle(start, goal);
 
     assertEquals(MotionState.ARRIVED, report.finalMotionState());

@@ -38,6 +38,7 @@ import yacsim.core.manifest.YacSimDiagnostic;
 import yacsim.core.model.CadComponentConfig;
 import yacsim.core.model.CadRobotConfig;
 import yacsim.core.model.CadRobotSimulator;
+import yacsim.core.physics.FieldOrigin;
 import yacsim.core.yams.YamsMechanismBridge;
 import yaece.tactics.EncounterIntent;
 import yaece.tactics.ShootOnTheMoveSolver;
@@ -107,7 +108,8 @@ public final class YacSim3dVisualizer implements AutoCloseable {
   public YacSim3dVisualizer(Path assetsDir, Path urdfZipOrNull, boolean enableNetworkTables)
       throws IOException {
     List<FieldObstacle3d> obstacles =
-        FieldObstacle3d.loadFieldManifest(assetsDir.resolve("yacsim-field.json")).stream()
+        FieldObstacle3d.loadFieldManifest(assetsDir.resolve("yacsim-field.json"), FieldOrigin.BLUE)
+            .stream()
             .map(YacSim3dVisualizer::toWpilib)
             .toList();
     this.scoringTargetCenter = findScoringTargetCenter(obstacles);
@@ -554,7 +556,7 @@ public final class YacSim3dVisualizer implements AutoCloseable {
     return localJointPoseSupplier;
   }
 
-  /** The field manifest is in the {@link BlueCornerFrame}. All this class publishes is not. */
+  /** The obstacles are loaded in the {@link BlueCornerFrame}. All this class publishes is not. */
   private static FieldObstacle3d toWpilib(FieldObstacle3d obs) {
     return new FieldObstacle3d(
         obs.name(), obs.localBounds(), BlueCornerFrame.toWpilib(obs.pose()), obs.scoringTarget());
@@ -707,6 +709,11 @@ public final class YacSim3dVisualizer implements AutoCloseable {
 
   public ProjectilePhysicsSim getBallisticsSim() {
     return ballisticsSim;
+  }
+
+  /** The point the shots aim at, in the field frame of WPILib. */
+  public Translation3d getScoringTargetCenter() {
+    return scoringTargetCenter;
   }
 
   public int getShotsLaunched() {

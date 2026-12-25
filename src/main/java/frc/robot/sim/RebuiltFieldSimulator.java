@@ -13,6 +13,7 @@ import org.wpilib.math.geometry.Translation2d;
 import org.wpilib.math.geometry.Translation3d;
 import org.wpilib.math.kinematics.ChassisVelocities;
 import yacsim.core.physics.ArenaGamePiecePhysicsConfig;
+import yacsim.core.physics.FieldOrigin;
 import yacsim.core.physics.GamePieceArenaPhysicsSim;
 import yacsim.core.physics.IntakeFootprintConfig;
 import yacsim.core.physics.RobotBoundaryConfig;
@@ -107,7 +108,9 @@ public final class RebuiltFieldSimulator {
 
   private final List<ObstacleRect> staticObstacles = new ArrayList<>();
   private final List<SimAgent> agents = new ArrayList<>();
-  private final ArenaGamePiecePhysicsConfig arenaConfig = ArenaGamePiecePhysicsConfig.defaults();
+  // YACS measures from the center of the field by default; this match runs in the BlueCornerFrame.
+  private final ArenaGamePiecePhysicsConfig arenaConfig =
+      ArenaGamePiecePhysicsConfig.builder().fieldOrigin(FieldOrigin.BLUE).build();
   private final IntakeFootprintConfig frontRollerFootprint =
       IntakeFootprintConfig.builder()
           .minLocalXMeters(0.08)
@@ -122,7 +125,8 @@ public final class RebuiltFieldSimulator {
           .maxIntakeZMeters(MAX_INTAKE_Z_M)
           .maxPiecesPerTick(1)
           .build();
-  private final RobotBoundaryConfig robotBoundary = RobotBoundaryConfig.defaults();
+  private final RobotBoundaryConfig robotBoundary =
+      RobotBoundaryConfig.builder().fieldOrigin(FieldOrigin.BLUE).build();
 
   private GamePieceArenaPhysicsSim arenaPhysics;
   private YapsPhysicsSimulator yapsPhysics;

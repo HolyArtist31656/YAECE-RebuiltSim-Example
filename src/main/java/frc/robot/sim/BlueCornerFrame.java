@@ -15,9 +15,9 @@ import org.wpilib.math.geometry.Translation3d;
  * Converts between the frame of this simulation and the field frame of WPILib 2027.
  *
  * <p>WPILib 2027 puts the origin at the center of the field, with X toward the blue wall. YAECE,
- * YAPS and everything this program publishes use that frame. The arena physics of YACS still has
- * its walls at 0 and at the field size, so the simulated match runs in the 2026 frame: origin in
- * the blue corner, X toward the red wall.
+ * YAPS and everything this program publishes use that frame. The simulated match still runs in the
+ * 2026 frame: origin in the blue corner, X toward the red wall. YACS uses it too when its configs
+ * are built with {@code FieldOrigin.BLUE}.
  *
  * <p>The two frames are half a turn apart, so each conversion is the same in both directions. The
  * method names only say which way a call goes.

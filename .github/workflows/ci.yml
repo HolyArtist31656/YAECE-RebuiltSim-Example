@@ -27,7 +27,7 @@ jobs:
           mkdir -p "${RUNNER_TEMP}/_deps"
           git clone --depth 1 https://github.com/HolyArtist31656/YAECE.git "${RUNNER_TEMP}/_deps/YAECE"
           git clone --depth 1 https://github.com/HolyArtist31656/YACS.git "${RUNNER_TEMP}/_deps/YACS"
-          git clone --depth 1 https://github.com/HolyArtist31656/YAPL.git "${RUNNER_TEMP}/_deps/YAPL"
+          git clone --depth 1 https://github.com/Yet-Another-Software-Suite/YAPL.git "${RUNNER_TEMP}/_deps/YAPL"
           (cd "${RUNNER_TEMP}/_deps/YAECE" && chmod +x gradlew && ./gradlew publishToMavenLocal -x test)
           (cd "${RUNNER_TEMP}/_deps/YACS/vendordep" && chmod +x gradlew && ./gradlew publishToMavenLocal -x test)
           (cd "${RUNNER_TEMP}/_deps/YAPL" && chmod +x gradlew && ./gradlew publishToMavenLocal -x test)

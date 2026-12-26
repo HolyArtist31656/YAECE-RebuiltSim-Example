@@ -120,14 +120,14 @@ public final class Alpha8Wave1Coordinator {
 
     SimulatedRobotFaultModel faultSim =
         new SimulatedRobotFaultModel(
-            new Pose2d(6.0, 4.0, new Rotation2d()), 1.0, Double.POSITIVE_INFINITY, 5.0);
+            new Pose2d(2.27, 0.035, Rotation2d.k180deg), 1.0, Double.POSITIVE_INFINITY, 5.0);
     DisabledRobotDetector detector = new DisabledRobotDetector(4.0, 2.0, 0.12, 0.30, 0.15);
     TrackedRobotHealthStatus status = TrackedRobotHealthStatus.ACTIVE;
     Pose2d lastPose = faultSim.currentPose();
 
     for (int tick = 0; tick <= 350; tick++) {
       double t = tick * 0.02;
-      lastPose = faultSim.step(t, 2.5, 0.0, 0.0);
+      lastPose = faultSim.step(t, -2.5, 0.0, 0.0);
       status = detector.update("opp-6328", lastPose, t);
     }
 

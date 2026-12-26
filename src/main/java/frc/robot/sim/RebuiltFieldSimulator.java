@@ -13,6 +13,7 @@ import org.wpilib.math.geometry.Translation2d;
 import org.wpilib.math.geometry.Translation3d;
 import org.wpilib.math.kinematics.ChassisVelocities;
 import yacsim.core.physics.ArenaGamePiecePhysicsConfig;
+import yacsim.core.physics.FieldOrigin;
 import yacsim.core.physics.GamePieceArenaPhysicsSim;
 import yacsim.core.physics.IntakeFootprintConfig;
 import yacsim.core.physics.RobotBoundaryConfig;
@@ -35,6 +36,8 @@ import yaps.spi.SeasonFieldManifest.FieldObstacle;
  *   <li>Multi-robot pairwise spacing and rotated-bumper wall clamping delegate to {@link
  *       RobotBoundaryConfig}.
  * </ul>
+ *
+ * <p>Positions are in the {@link BlueCornerFrame}, except the observations for YAECE.
  */
 public final class RebuiltFieldSimulator {
   public static final double ROBOT_RADIUS_M = 0.44;
@@ -105,7 +108,9 @@ public final class RebuiltFieldSimulator {
 
   private final List<ObstacleRect> staticObstacles = new ArrayList<>();
   private final List<SimAgent> agents = new ArrayList<>();
-  private final ArenaGamePiecePhysicsConfig arenaConfig = ArenaGamePiecePhysicsConfig.defaults();
+  // YACS measures from the center of the field by default; this match runs in the BlueCornerFrame.
+  private final ArenaGamePiecePhysicsConfig arenaConfig =
+      ArenaGamePiecePhysicsConfig.builder().fieldOrigin(FieldOrigin.BLUE).build();
   private final IntakeFootprintConfig frontRollerFootprint =
       IntakeFootprintConfig.builder()
           .minLocalXMeters(0.08)
@@ -120,7 +125,8 @@ public final class RebuiltFieldSimulator {
           .maxIntakeZMeters(MAX_INTAKE_Z_M)
           .maxPiecesPerTick(1)
           .build();
-  private final RobotBoundaryConfig robotBoundary = RobotBoundaryConfig.defaults();
+  private final RobotBoundaryConfig robotBoundary =
+      RobotBoundaryConfig.builder().fieldOrigin(FieldOrigin.BLUE).build();
 
   private GamePieceArenaPhysicsSim arenaPhysics;
   private YapsPhysicsSimulator yapsPhysics;
@@ -141,7 +147,8 @@ public final class RebuiltFieldSimulator {
       if (!obs.blocksChassis()) {
         continue;
       }
-      List<Translation2d> poly = season.resolvedObstaclePolygon(obs, AllianceSide.BLUE);
+      List<Translation2d> poly =
+          BlueCornerFrame.fromWpilib(season.resolvedObstaclePolygon(obs, AllianceSide.BLUE));
       double minX = Double.POSITIVE_INFINITY;
       double maxX = Double.NEGATIVE_INFINITY;
       double minY = Double.POSITIVE_INFINITY;
@@ -885,12 +892,13 @@ public final class RebuiltFieldSimulator {
     }
   }
 
+  /** Returns the visible FUEL for YAECE, in the field frame of WPILib 2027. */
   public List<GamePieceObservation6DoF> observeGamePieces(double timestampSec) {
     Pose3d[] poses = getActiveFuelPoses3d();
     if (yapsPhysics == null) {
       List<GamePieceObservation6DoF> out = new ArrayList<>(poses.length);
       for (Pose3d pose : poses) {
-        out.add(GamePieceObservation6DoF.field6DoF(0, pose, 0.95, timestampSec));
+        out.add(observe(pose, 0.95, timestampSec));
       }
       return out;
     }
@@ -921,7 +929,7 @@ public final class RebuiltFieldSimulator {
     int localCap = Math.min(24, localVis.size());
     for (int i = 0; i < localCap; i++) {
       Pose3d p = localVis.get(i);
-      out.add(GamePieceObservation6DoF.field6DoF(0, p, 0.95, timestampSec));
+      out.add(observe(p, 0.95, timestampSec));
       if (p.getX() <= 4.62) allianceVis++;
       else if (p.getY() >= 4.035) seenNorth++;
       else seenSouth++;
@@ -929,7 +937,7 @@ public final class RebuiltFieldSimulator {
     int dsCap = Math.min(12, dsVis.size());
     for (int i = 0; i < dsCap; i++) {
       Pose3d p = dsVis.get(i);
-      out.add(GamePieceObservation6DoF.field6DoF(0, p, 0.90, timestampSec));
+      out.add(observe(p, 0.90, timestampSec));
       allianceVis++;
     }
     if (Math.hypot(rx - 8.27, ry - 5.65) <= 5.5) {
@@ -948,10 +956,16 @@ public final class RebuiltFieldSimulator {
                 preferNorth ? 5.65 : 2.40,
                 FUEL_RADIUS_M,
                 new org.wpilib.math.geometry.Rotation3d());
-        out.add(GamePieceObservation6DoF.field6DoF(0, frontier, 0.65, timestampSec));
+        out.add(observe(frontier, 0.65, timestampSec));
       }
     }
     return out;
+  }
+
+  private static GamePieceObservation6DoF observe(
+      Pose3d pose, double confidence, double timestampSec) {
+    return GamePieceObservation6DoF.field6DoF(
+        0, BlueCornerFrame.toWpilib(pose), confidence, timestampSec);
   }
 
   private static boolean isOccludedByHub(double x1, double y1, double x2, double y2) {
@@ -988,13 +1002,15 @@ public final class RebuiltFieldSimulator {
     return true;
   }
 
+  /** Returns the other robots for YAECE, in the field frame of WPILib 2027. */
   public List<RobotObservation> observeOtherRobots(double elapsedSec, double timestampSec) {
     List<RobotObservation> out = new ArrayList<>(agents.size());
     for (SimAgent a : agents) {
       double heading = Math.hypot(a.vx, a.vy) > 0.1 ? Math.atan2(a.vy, a.vx) : 0.0;
       out.add(
           RobotObservation.fieldRobot(
-              new Pose3d(a.pos.getX(), a.pos.getY(), 0.0, new Rotation3d(0.0, 0.0, heading)),
+              BlueCornerFrame.toWpilib(
+                  new Pose3d(a.pos.getX(), a.pos.getY(), 0.0, new Rotation3d(0.0, 0.0, heading))),
               a.affiliation,
               0.95,
               timestampSec));

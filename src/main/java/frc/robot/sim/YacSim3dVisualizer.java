@@ -38,6 +38,7 @@ import yacsim.core.manifest.YacSimDiagnostic;
 import yacsim.core.model.CadComponentConfig;
 import yacsim.core.model.CadRobotConfig;
 import yacsim.core.model.CadRobotSimulator;
+import yacsim.core.physics.FieldOrigin;
 import yacsim.core.yams.YamsMechanismBridge;
 import yaece.tactics.EncounterIntent;
 import yaece.tactics.ShootOnTheMoveSolver;
@@ -60,8 +61,8 @@ public final class YacSim3dVisualizer implements AutoCloseable {
   private static final double STOWED_HOOD_PITCH_RAD = Math.toRadians(-24.0);
   private static final double BACKSPIN_RAD_PER_SEC = 40.0;
   private static final double ARC_HOLD_AFTER_SHOT_SEC = 0.60;
-  private static final double DEFAULT_HUB_X = 4.60;
-  private static final double DEFAULT_HUB_Y = 4.10;
+  private static final double DEFAULT_HUB_X = 3.67;
+  private static final double DEFAULT_HUB_Y = -0.065;
   private static final double DEFAULT_HUB_Z = 2.20;
 
   private final CadRobotSimulator cadSimulator;
@@ -107,7 +108,10 @@ public final class YacSim3dVisualizer implements AutoCloseable {
   public YacSim3dVisualizer(Path assetsDir, Path urdfZipOrNull, boolean enableNetworkTables)
       throws IOException {
     List<FieldObstacle3d> obstacles =
-        FieldObstacle3d.loadFieldManifest(assetsDir.resolve("yacsim-field.json"));
+        FieldObstacle3d.loadFieldManifest(assetsDir.resolve("yacsim-field.json"), FieldOrigin.BLUE)
+            .stream()
+            .map(YacSim3dVisualizer::toWpilib)
+            .toList();
     this.scoringTargetCenter = findScoringTargetCenter(obstacles);
     this.ballisticsSim =
         new ProjectilePhysicsSim().withMaxActiveProjectiles(512).addObstacles(obstacles);
@@ -265,23 +269,26 @@ public final class YacSim3dVisualizer implements AutoCloseable {
                 .withPoseSupplier(hoodSupplier));
   }
 
+  /** Advances the 3D view. {@code robotPoseInSim} is in the {@link BlueCornerFrame}. */
   public void step(
       double dt,
-      Pose2d robotPose,
+      Pose2d robotPoseInSim,
       TacticalRecommendation rec,
       Optional<ShootOnTheMoveSolver.SotmSolution> sotm,
       int totalSelfScored) {
-    step(dt, robotPose, rec, sotm, totalSelfScored, 0, 0.0);
+    step(dt, robotPoseInSim, rec, sotm, totalSelfScored, 0, 0.0);
   }
 
+  /** Advances the 3D view. {@code robotPoseInSim} is in the {@link BlueCornerFrame}. */
   public void step(
       double dt,
-      Pose2d robotPose,
+      Pose2d robotPoseInSim,
       TacticalRecommendation rec,
       Optional<ShootOnTheMoveSolver.SotmSolution> sotm,
       int totalSelfScored,
       int heldFuelCount,
       double matchTimeSec) {
+    Pose2d robotPose = BlueCornerFrame.toWpilib(robotPoseInSim);
     this.truthPose = robotPose;
     this.currentPose = robotPose;
 
@@ -549,6 +556,12 @@ public final class YacSim3dVisualizer implements AutoCloseable {
     return localJointPoseSupplier;
   }
 
+  /** The obstacles are loaded in the {@link BlueCornerFrame}. All this class publishes is not. */
+  private static FieldObstacle3d toWpilib(FieldObstacle3d obs) {
+    return new FieldObstacle3d(
+        obs.name(), obs.localBounds(), BlueCornerFrame.toWpilib(obs.pose()), obs.scoringTarget());
+  }
+
   private static Translation3d findScoringTargetCenter(List<FieldObstacle3d> obstacles) {
     for (FieldObstacle3d obs : obstacles) {
       if (obs.scoringTarget()) {
@@ -685,8 +698,9 @@ public final class YacSim3dVisualizer implements AutoCloseable {
       double muzzleYawRad,
       double muzzlePitchRad) {}
 
+  /** Sets the tilt of the chassis, in the {@link BlueCornerFrame}. */
   public void setExternalChassisRotation(Rotation3d rotation3d) {
-    this.externalChassisRotation = rotation3d;
+    this.externalChassisRotation = BlueCornerFrame.toWpilib(rotation3d);
   }
 
   public CadRobotSimulator getCadSimulator() {
@@ -695,6 +709,11 @@ public final class YacSim3dVisualizer implements AutoCloseable {
 
   public ProjectilePhysicsSim getBallisticsSim() {
     return ballisticsSim;
+  }
+
+  /** The point the shots aim at, in the field frame of WPILib. */
+  public Translation3d getScoringTargetCenter() {
+    return scoringTargetCenter;
   }
 
   public int getShotsLaunched() {

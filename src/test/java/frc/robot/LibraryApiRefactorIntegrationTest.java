@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.geometry.Translation2d;
+import yacsim.core.physics.FieldOrigin;
 import yacsim.core.physics.RobotBoundaryConfig;
 import yaece.season.AllianceSide;
 import yaece.tactics.EncounterIntent;
@@ -81,7 +82,8 @@ class LibraryApiRefactorIntegrationTest {
     TacticalCycleArbiter arbiter = new TacticalCycleArbiter();
     ShuttleStrategyConfig shuttleCfg = ShuttleStrategyConfig.defaults();
     MechanismSafetyConfig safetyCfg = MechanismSafetyConfig.defaults();
-    RobotBoundaryConfig boundaryCfg = RobotBoundaryConfig.defaults();
+    RobotBoundaryConfig boundaryCfg =
+        RobotBoundaryConfig.builder().fieldOrigin(FieldOrigin.BLUE).build();
 
     for (int i = 0; i < 200; i++) {
       boolean siteActive = rng.nextBoolean();

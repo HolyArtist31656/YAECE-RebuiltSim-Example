@@ -1,6 +1,6 @@
 # YAECE-RebuiltSim-Example (FRC 2027 Full-Stack Reference)
 
-Complete runnable FRC 2027 simulation project demonstrating **YAECE** (`v2027.6.6-alpha7`), **YACS / YACSim** (`v2027.6.6-alpha7`), and **YAPL** (`v2027.0.0-alpha7`) working together on **WPILib `2027.0.0-alpha-8`** and **Java 25** (Commands v3, zero third-party runtime JARs, `LGPL-3.0-or-later`).
+Complete runnable FRC 2027 simulation project demonstrating **YAECE** (`v2027.6.6-alpha7`), **YACS / YACSim** (`v2027.6.6-alpha7`), and **YAPL** (`v2027.0.0-alpha7`) working together on **WPILib `2027.1-1.0-beta`** and **Java 25** (Commands v3, zero third-party runtime JARs, `LGPL-3.0-or-later`).
 
 ## What Is Included
 

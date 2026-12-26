@@ -4,7 +4,7 @@ Follow these steps to run the integrated `YAPL` + `YACS` + `YAECE` simulation on
 
 ## Before you start
 
-Install WPILib `2027.0.0-alpha-8` (with Java 25) and AdvantageScope 2027, and make sure `YAECE`, `YACS`, and `YAPL` are published to your local Maven repository (`./gradlew publishToMavenLocal -x test` in each library repo).
+Install WPILib `2027.1-1.0-beta` (with Java 25) and AdvantageScope 2027, and make sure `YAECE`, `YACS`, and `YAPL` are published to your local Maven repository (`./gradlew publishToMavenLocal -x test` in each library repo).
 
 ## Run and inspect the full stack
 
@@ -42,6 +42,10 @@ Open AdvantageScope, connect to `127.0.0.1` (NT4), open a **3D Field** tab, and 
 - `/YACSim/ComponentPoses` (articulated turret, hood, intake, and animated swerve wheels)
 - `yaece/telemetry/gamePieces` and `yaece/telemetry/recommendedTarget` (live tactical world model)
 - `yaece/telemetry/plannedPath` (YAPL obstacle-avoiding route)
+
+Set the tab's **Coordinate System** to **Center/Red**. All poses of this example use the field frame of WPILib 2027: the origin is at the center of the field, and X points at the blue wall.
+
+Inside the program, the match still runs in the 2026 frame, with the origin in the blue corner. YACS measures from the center of the field by default, so its arena, wall and field file settings ask for `FieldOrigin.BLUE`. `BlueCornerFrame` converts what goes to YAECE and YAPS, and everything the program publishes.
 
 **Check it:** Confirm the robot navigates cleanly around obstacles, stows its hood during gather/defense, and lands RK4 Fuel arcs cleanly into the Hub target.
 {% endstep %}

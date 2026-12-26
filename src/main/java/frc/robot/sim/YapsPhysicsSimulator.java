@@ -100,6 +100,7 @@ public final class YapsPhysicsSimulator implements AutoCloseable {
                 .withGamePieceCount(FUEL_POOL_SIZE)
                 .withGamePieceRadius(Meters.of(RebuiltFieldSimulator.FUEL_RADIUS_M))
                 .withGamePieceMass(RebuiltField.FUEL_MASS)
+                .withFieldOrigin(FieldOrigin.CENTER_RED)
                 .withTelemetry("YAPS", TelemetryVerbosity.HIGH)
                 .withGamePiecePeriod(Milliseconds.of(140.0)));
     this.fuel = world.getGamePieces();
@@ -107,7 +108,9 @@ public final class YapsPhysicsSimulator implements AutoCloseable {
 
   /** Drives one robot at a velocity along the axes of the field, until the next drive call. */
   public void setFieldRelativeChassisSpeeds(int robotIndex, ChassisVelocities speeds) {
-    world.getRobot(robotIndex).setFieldRelativeChassisSpeeds(speeds);
+    world
+        .getRobot(robotIndex)
+        .setFieldRelativeChassisSpeeds(new ChassisVelocities(-speeds.vx, -speeds.vy, speeds.omega));
   }
 
   /** Drives our robot with one voltage per module, with all four modules pointing forward. */
@@ -118,15 +121,15 @@ public final class YapsPhysicsSimulator implements AutoCloseable {
 
   /** Moves our robot and keeps its velocity. YAPS cannot move the other robots. */
   public void setSimPose(Pose2d pose) {
-    world.setSimPose(pose);
+    world.setSimPose(BlueCornerFrame.toWpilib(pose));
   }
 
   public Pose2d getSimPose(int robotIndex) {
-    return world.getRobot(robotIndex).getSimPose();
+    return BlueCornerFrame.fromWpilib(world.getRobot(robotIndex).getSimPose());
   }
 
   public Pose3d getSimPose3d(int robotIndex) {
-    return world.getRobot(robotIndex).getSimPose3d();
+    return BlueCornerFrame.fromWpilib(world.getRobot(robotIndex).getSimPose3d());
   }
 
   public int getFuelCount() {
@@ -135,12 +138,12 @@ public final class YapsPhysicsSimulator implements AutoCloseable {
 
   /** Returns the poses of all FUEL in play. */
   public List<Pose3d> getFuelPoses() {
-    return fuel.getPoses(FieldOrigin.BLUE);
+    return fuel.getPoses(FieldOrigin.CENTER_RED).stream().map(BlueCornerFrame::fromWpilib).toList();
   }
 
   /** Puts one FUEL on the field, at rest. */
   public void placeFuel(int index, Translation3d position) {
-    fuel.place(index, position);
+    fuel.place(index, BlueCornerFrame.toWpilib(position));
   }
 
   /**
@@ -149,7 +152,9 @@ public final class YapsPhysicsSimulator implements AutoCloseable {
    * @return {@code false} if all FUEL is in play already
    */
   public boolean launchFuel(Translation3d position, Translation3d velocityMps) {
-    return fuel.launch(position, velocityMps) >= 0;
+    return fuel.launch(
+            BlueCornerFrame.toWpilib(position), BlueCornerFrame.velocityToWpilib(velocityMps))
+        >= 0;
   }
 
   /**
@@ -169,11 +174,13 @@ public final class YapsPhysicsSimulator implements AutoCloseable {
       }
     }
     if (!launchFuel(new Translation3d(position.getX(), position.getY(), safeZ), velocityMps)) {
+      Translation3d start = BlueCornerFrame.toWpilib(position);
+      Translation3d velocity = BlueCornerFrame.velocityToWpilib(velocityMps);
       world.launchProjectile(
           new ProjectileAerodynamicsModel.ProjectileFlightState(
-              new AerodynamicVector(position.getX(), position.getY(), safeZ),
-              new AerodynamicVector(velocityMps.getX(), velocityMps.getY(), velocityMps.getZ()),
-              new AerodynamicVector(0.0, spinY, 0.0)));
+              new AerodynamicVector(start.getX(), start.getY(), safeZ),
+              new AerodynamicVector(velocity.getX(), velocity.getY(), velocity.getZ()),
+              new AerodynamicVector(0.0, -spinY, 0.0)));
     }
   }
 

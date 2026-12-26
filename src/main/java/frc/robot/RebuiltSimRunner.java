@@ -6,6 +6,7 @@ package frc.robot;
 import static org.wpilib.units.Units.Celsius;
 import static org.wpilib.units.Units.Volts;
 
+import frc.robot.sim.BlueCornerFrame;
 import frc.robot.sim.RebuiltShiftSchedule;
 import frc.robot.sim.YacSim3dVisualizer;
 import frc.robot.sim.YapsFlexFieldAssetInstaller;
@@ -181,7 +182,7 @@ public final class RebuiltSimRunner {
 
         TacticalRecommendation rec = robot.stepPeriodic(dt);
 
-        if (flexOriginPub != null) flexOriginPub.set(new Pose3d());
+        if (flexOriginPub != null) flexOriginPub.set(BlueCornerFrame.toWpilib(new Pose3d()));
         if (yapsSim != null) {
           int curScored = robot.getTotalSelfScored();
           if (curScored > prevScored) {
@@ -217,7 +218,7 @@ public final class RebuiltSimRunner {
 
         if (tick % 500 == 0 || tick == 1) {
           RebuiltShiftSchedule.ShiftState shift = robot.getShiftSchedule().evaluate(t);
-          var p = robot.getSwerve().getPose2d();
+          var p = BlueCornerFrame.toWpilib(robot.getSwerve().getPose2d());
           String sotmTag =
               robot
                   .getLatestSotmSolution()
@@ -254,7 +255,7 @@ public final class RebuiltSimRunner {
       }
     } finally {
       if (yapsSim != null) {
-        Pose3d finalPose = yapsSim.getSimPose3d(0);
+        Pose3d finalPose = BlueCornerFrame.toWpilib(yapsSim.getSimPose3d(0));
         System.out.printf(
             "[YAPS MuJoCo 4.1.0] Native=%s | Final Pose=(%.2f, %.2f, %.3f) | Min Vbatt=%.2fV | Peak Motor Temp=%.2fC | Shots=%d%n",
             yapsSim.isNativePhysicsActive() ? "LIVE" : "HEADLESS",

@@ -58,7 +58,7 @@ class RebuiltExampleRobotTest {
     RebuiltRobotContainer robot =
         new RebuiltRobotContainer(AllianceSide.BLUE, AllianceSide.BLUE, false);
 
-    // Advance into Endgame (t = 132s) where Opponent 1 enters Red TOWER G420 zone (x >= 14.90)
+    // Advance into Endgame (t = 132s) where Opponent 1 enters Red TOWER G420 zone (x <= -6.63)
     for (int tick = 0; tick < 6600; tick++) {
       robot.stepPeriodic(0.02);
     }
@@ -74,9 +74,9 @@ class RebuiltExampleRobotTest {
               || rec.intent() == EncounterIntent.DEFEND_PIN_RETREAT,
           "Expected defensive intent during PlayMode.DEFENSE");
 
-      // G420 opponent_tower_endgame_g420 starts at x = 14.90 m with 0.45 m safety buffer
+      // G420 opponent_tower_endgame_g420 starts at x = -6.63 m with 0.45 m safety buffer
       assertTrue(
-          rec.targetPose3d().getX() < 14.90,
+          rec.targetPose3d().getX() > -6.63,
           "Defensive blocking pose must clamp outside opponent's G420 Endgame TOWER zone, got x="
               + rec.targetPose3d().getX());
     }

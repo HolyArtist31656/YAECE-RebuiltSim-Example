@@ -95,6 +95,7 @@ public final class YapsPhysicsSimulator implements AutoCloseable {
         new SimWorld(
             new SimWorldConfig(robotConfig)
                 .withField(RebuiltField.createConfig())
+                .withFieldOrigin(FieldOrigin.BLUE)
                 .withObstacles(obstacles.toArray(FieldObstacle[]::new))
                 .withRobotCount(ROBOT_COUNT)
                 .withGamePieceCount(FUEL_POOL_SIZE)

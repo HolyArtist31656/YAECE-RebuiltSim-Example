@@ -25,12 +25,20 @@ jobs:
       - name: Build and publish YAECE, YACS, and YAPL to mavenLocal
         run: |
           mkdir -p "${RUNNER_TEMP}/_deps"
-          git clone --depth 1 https://github.com/HolyArtist31656/YAECE.git "${RUNNER_TEMP}/_deps/YAECE"
-          git clone --depth 1 https://github.com/HolyArtist31656/YACS.git "${RUNNER_TEMP}/_deps/YACS"
-          git clone --depth 1 https://github.com/HolyArtist31656/YAPL.git "${RUNNER_TEMP}/_deps/YAPL"
+          git clone --depth 25 https://github.com/HolyArtist31656/YAECE.git "${RUNNER_TEMP}/_deps/YAECE"
+          git -C "${RUNNER_TEMP}/_deps/YAECE" checkout a9e04e4
+          git -C "${RUNNER_TEMP}/_deps/YAECE" checkout a9e04e4
+          git -C "${RUNNER_TEMP}/_deps/YAECE" checkout a9e04e4
+          git clone --depth 25 https://github.com/HolyArtist31656/YACS.git "${RUNNER_TEMP}/_deps/YACS"
+          git clone --depth 25 https://github.com/Yet-Another-Software-Suite/YAPL.git "${RUNNER_TEMP}/_deps/YAPL"
+          git -C "${RUNNER_TEMP}/_deps/YAPL" checkout 60aa301
+          git -C "${RUNNER_TEMP}/_deps/YAPL" checkout 60aa301
+          git -C "${RUNNER_TEMP}/_deps/YAPL" checkout 60aa301
           (cd "${RUNNER_TEMP}/_deps/YAECE" && chmod +x gradlew && ./gradlew publishToMavenLocal -x test)
+          git -C "${RUNNER_TEMP}/_deps/YAECE" checkout a9e04e4
           (cd "${RUNNER_TEMP}/_deps/YACS/vendordep" && chmod +x gradlew && ./gradlew publishToMavenLocal -x test)
           (cd "${RUNNER_TEMP}/_deps/YAPL" && chmod +x gradlew && ./gradlew publishToMavenLocal -x test)
+          git -C "${RUNNER_TEMP}/_deps/YAPL" checkout 60aa301
 
       - name: Check formatting and run tests
         run: |

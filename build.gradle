@@ -28,7 +28,7 @@ application {
 }
 
 repositories {
-  // First, so that a local publishToMavenLocal of YAPS wins over the snapshot on GitHub Pages.
+  // First, so that a local publishToMavenLocal of YAPS wins over the release on GitHub Pages.
   mavenLocal()
   maven {
     name = 'YASS'
@@ -44,7 +44,7 @@ repositories {
   }
   maven {
     name = 'YAPSPages'
-    url = uri('https://holyartist31656.github.io/YAPS/maven/releases/')
+    url = uri('https://yet-another-software-suite.github.io/YAPS/maven/releases')
   }
   mavenCentral()
 }
